@@ -347,7 +347,7 @@ export async function POST(req: NextRequest) {
             grab: 0,
             tip: 0,
             trips: null,
-            odometer: null,
+            odometer: cmd.odometer ?? null,
             distance: null,
             oil: 0,
             oil_real: 0,
@@ -377,9 +377,10 @@ export async function POST(req: NextRequest) {
               await replyLineMessages(replyToken, [{ type: 'text', text: `❌ บันทึกวันหยุดไม่สำเร็จ: ${saved.error}` }], accessToken);
               continue;
             }
+            const odoText = cmd.odometer ? ` • ไมล์ ${cmd.odometer.toLocaleString('th-TH')} กม.` : '';
             await replyLineMessages(
               replyToken,
-              [{ type: 'text', text: `🛌 บันทึกวันหยุด (${fmtDateSlash(cmd.date)}) หมายเหตุ: "${cmd.note}" เรียบร้อยแล้วครับ` }],
+              [{ type: 'text', text: `🛌 บันทึกวันหยุด (${fmtDateSlash(cmd.date)})${odoText} หมายเหตุ: "${cmd.note}" เรียบร้อยแล้วครับ` }],
               accessToken
             );
           }

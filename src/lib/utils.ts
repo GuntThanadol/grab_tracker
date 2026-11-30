@@ -264,12 +264,34 @@ export function income(r: Entry): number {
   return (Number(r.grab) || 0) + (Number(r.tip) || 0);
 }
 
+export function hasWorkActivity(r: Entry): boolean {
+  return (Number(r.grab) || 0) > 0 || (Number(r.tip) || 0) > 0 || tripsCount(r) > 0;
+}
+
+export function isOdometerOnlyEntry(r: Entry): boolean {
+  return !hasWorkActivity(r) && odometerValue(r) !== null;
+}
+
+export function workOil(r: Entry): number {
+  return isOdometerOnlyEntry(r) ? 0 : (Number(r.oil) || 0);
+}
+
+export function workDistance(r: Entry): number {
+  return isOdometerOnlyEntry(r) ? 0 : (Number(r.distance) || 0);
+}
+
+export function workHours(r: Entry): number {
+  return isOdometerOnlyEntry(r) ? 0 : (Number(r.hours) || 0);
+}
+
 export function profit(r: Entry): number {
+  if (isOdometerOnlyEntry(r)) return 0;
   return income(r) - (Number(r.oil) || 0);
 }
 
 export function isWorkDay(r: Entry): boolean {
-  return (Number(r.grab) || 0) > 0 || (Number(r.oil) || 0) > 0 || (Number(r.hours) || 0) > 0 || tripsCount(r) > 0;
+  if (isOdometerOnlyEntry(r)) return false;
+  return (Number(r.grab) || 0) > 0 || (Number(r.tip) || 0) > 0 || (Number(r.oil) || 0) > 0 || (Number(r.hours) || 0) > 0 || tripsCount(r) > 0;
 }
 
 export const TH_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];

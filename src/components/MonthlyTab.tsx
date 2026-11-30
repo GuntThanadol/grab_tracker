@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react';
 import { Entry } from '@/types';
-import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, TH_MONTHS } from '@/lib/utils';
+import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, TH_MONTHS, workOil, workDistance } from '@/lib/utils';
 import { Calendar } from 'lucide-react';
 
 interface MonthlyTabProps {
@@ -27,8 +27,8 @@ export default function MonthlyTab({ entries }: MonthlyTabProps) {
       const totalTip = list.reduce((s, r) => s + (Number(r.tip) || 0), 0);
       const totalInc = list.reduce((s, r) => s + income(r), 0);
       const totalTrips = list.reduce((s, r) => s + tripsCount(r), 0);
-      const totalO = list.reduce((s, r) => s + (Number(r.oil) || 0), 0);
-      const totalDist = list.reduce((s, r) => s + (Number(r.distance) || 0), 0);
+      const totalO = list.reduce((s, r) => s + workOil(r), 0);
+      const totalDist = list.reduce((s, r) => s + workDistance(r), 0);
       const totalProf = list.reduce((s, r) => s + profit(r), 0);
       const avgProf = workList.length ? totalProf / workList.length : 0;
       const avgInc = workList.length ? totalInc / workList.length : 0;

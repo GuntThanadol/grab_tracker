@@ -10,6 +10,10 @@ import {
   odometerValue,
   formatDuration,
   isWorkDay,
+  isOdometerOnlyEntry,
+  workOil,
+  workDistance,
+  workHours,
   TH_MONTHS,
 } from '@/lib/utils';
 import { FuelPriceResponse } from '@/lib/oilPrice';
@@ -184,8 +188,191 @@ export function generateGrabFlexMessage(
   const p = profit(entry);
   const trips = tripsCount(entry);
   const odo = odometerValue(entry);
-  const dist = entry.distance ? parseFloat(entry.distance.toString()) : 0;
-  const hours = entry.hours ? parseFloat(entry.hours.toString()) : 0;
+
+  if (isOdometerOnlyEntry(entry) && odo !== null) {
+    const odoRows: Record<string, unknown>[] = [
+      buildRow('📟 เลขไมล์หน้าปัด', `${odo.toLocaleString('th-TH')} กม.`, '#2563eb'),
+    ];
+    if (Number(entry.oil_real) > 0) {
+      odoRows.push(buildRow('⛽ เติมน้ำมันจริง', `${fmt(entry.oil_real)} ฿`, '#475569'));
+    }
+    if (Number(entry.withdraw) > 0) {
+      odoRows.push(buildRow('🏦 ถอนเข้ากรุงศรี', `${fmt(entry.withdraw)} ฿`, '#0f172a'));
+    }
+    if (Number(entry.credit) > 0) {
+      odoRows.push(buildRow('💳 เติมเครดิต Grab', `${fmt(entry.credit)} ฿`, '#0f172a'));
+    }
+    if (entry.note && entry.note.trim()) {
+      odoRows.push({ type: 'separator', margin: 'md', color: '#e2e8f0' });
+      odoRows.push({
+        type: 'box',
+        layout: 'vertical',
+        margin: 'md',
+        contents: [
+          { type: 'text', text: '📝 หมายเหตุ:', size: 'xs', color: '#94a3b8', weight: 'bold' },
+          { type: 'text', text: entry.note, size: 'xs', color: '#475569', wrap: true, margin: 'xs' },
+        ],
+      });
+    }
+
+    const odoBodyContents: Record<string, unknown>[] = [
+      {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#ffffff',
+        cornerRadius: '16px',
+        paddingAll: '16px',
+        borderColor: '#bfdbfe',
+        borderWidth: '1px',
+        contents: [
+          {
+            type: 'text',
+            text: 'เลขไมล์หน้าปัดวันนี้ (ไม่ได้วิ่งงาน)',
+            size: 'xs',
+            color: '#64748b',
+            align: 'center',
+            weight: 'bold',
+          },
+          {
+            type: 'text',
+            text: `${odo.toLocaleString('th-TH')} กม.`,
+            size: '3xl',
+            color: '#2563eb',
+            weight: 'bold',
+            align: 'center',
+            margin: 'sm',
+          },
+          {
+            type: 'text',
+            text: 'บันทึกเฉพาะเลขไมล์ • ไม่คำนวณกำไร/ค่าน้ำมัน',
+            size: 'xxs',
+            color: '#64748b',
+            align: 'center',
+            margin: 'xs',
+          },
+        ],
+      },
+    ];
+
+    if (botSettings) {
+      const maint = evaluateMaintenance(odo, botSettings, entry.date);
+      if (maint.hasWarning) {
+        odoBodyContents.push({
+          type: 'box',
+          layout: 'vertical',
+          margin: 'md',
+          backgroundColor: '#fffbeb',
+          cornerRadius: '12px',
+          paddingAll: '12px',
+          borderColor: '#fcd34d',
+          borderWidth: '1px',
+          contents: [
+            { type: 'text', text: '⚠️ แจ้งเตือนดูแลรักษารถ', size: 'xs', color: '#b45309', weight: 'bold' },
+            ...maint.messages.map((m) => ({
+              type: 'text',
+              text: `• ${m}`,
+              size: 'xs',
+              color: '#92400e',
+              wrap: true,
+              margin: 'xs',
+            })),
+          ],
+        });
+      }
+    }
+
+    odoBodyContents.push({
+      type: 'box',
+      layout: 'vertical',
+      margin: 'lg',
+      spacing: 'sm',
+      backgroundColor: '#ffffff',
+      cornerRadius: '16px',
+      paddingAll: '16px',
+      borderColor: '#e2e8f0',
+      borderWidth: '1px',
+      contents: odoRows,
+    });
+
+    return {
+      type: 'flex',
+      altText: `📟 บันทึกเลขไมล์วันที่ ${fmtDateSlash(entry.date)}: ${odo.toLocaleString('th-TH')} กม. (ไม่ได้วิ่งงาน)`,
+      contents: {
+        type: 'bubble',
+        size: 'mega',
+        header: {
+          type: 'box',
+          layout: 'vertical',
+          backgroundColor: '#2563eb',
+          paddingTop: '16px',
+          paddingBottom: '16px',
+          paddingStart: '20px',
+          paddingEnd: '20px',
+          contents: [
+            {
+              type: 'box',
+              layout: 'horizontal',
+              contents: [
+                { type: 'text', text: 'GRAB TRACKER', color: '#ffffff', weight: 'bold', size: 'xs' },
+                {
+                  type: 'text',
+                  text: 'ODOMETER LOG',
+                  color: '#dbeafe',
+                  size: 'xxs',
+                  align: 'end',
+                  weight: 'bold',
+                },
+              ],
+            },
+            {
+              type: 'text',
+              text: `บันทึกเลขไมล์ ${fmtDateTh(entry.date)}`,
+              color: '#ffffff',
+              weight: 'bold',
+              size: 'lg',
+              margin: 'sm',
+            },
+          ],
+        },
+        body: {
+          type: 'box',
+          layout: 'vertical',
+          backgroundColor: '#f8fafc',
+          paddingAll: '20px',
+          contents: odoBodyContents,
+        },
+        footer: {
+          type: 'box',
+          layout: 'vertical',
+          backgroundColor: '#f8fafc',
+          paddingStart: '20px',
+          paddingEnd: '20px',
+          paddingBottom: '16px',
+          contents: [
+            {
+              type: 'button',
+              action: {
+                type: 'uri',
+                label: '📊 เปิดดูระบบ Grab Tracker',
+                uri: appUrl,
+              },
+              style: 'primary',
+              color: '#2563eb',
+              height: 'sm',
+            },
+          ],
+        },
+        styles: {
+          footer: {
+            separator: false,
+          },
+        },
+      },
+    };
+  }
+
+  const dist = workDistance(entry);
+  const hours = workHours(entry);
   const avgPerHour = hours > 0 ? (inc / hours).toFixed(2) : null;
   const avgPerKm = dist > 0 ? (inc / dist).toFixed(2) : null;
 
@@ -545,10 +732,10 @@ export function generatePeriodSummaryFlex(params: PeriodSummaryParams) {
   const totalTip = entries.reduce((s, r) => s + (Number(r.tip) || 0), 0);
   const totalInc = entries.reduce((s, r) => s + income(r), 0);
   const totalTrips = entries.reduce((s, r) => s + tripsCount(r), 0);
-  const totalOil = entries.reduce((s, r) => s + (Number(r.oil) || 0), 0);
+  const totalOil = entries.reduce((s, r) => s + workOil(r), 0);
   const totalOilReal = entries.reduce((s, r) => s + (Number(r.oil_real) || 0), 0);
-  const totalDist = entries.reduce((s, r) => s + (Number(r.distance) || 0), 0);
-  const totalHours = entries.reduce((s, r) => s + (Number(r.hours) || 0), 0);
+  const totalDist = entries.reduce((s, r) => s + workDistance(r), 0);
+  const totalHours = entries.reduce((s, r) => s + workHours(r), 0);
   const totalWithdraw = entries.reduce((s, r) => s + (Number(r.withdraw) || 0), 0);
   const totalProfit = entries.reduce((s, r) => s + profit(r), 0);
 
@@ -844,19 +1031,29 @@ export function generateEntryPreviewFlex(
   isExistingDate: boolean,
   confirmPostbackData: string
 ) {
+  const isOdoOnlyDraft =
+    draft.grab <= 0 &&
+    draft.tip <= 0 &&
+    !(draft.trips && draft.trips > 0) &&
+    !(draft.hours && draft.hours > 0) &&
+    Boolean(draft.odometer && draft.odometer > 0);
   const inc = draft.grab + draft.tip;
-  const estOil = draft.oil ?? 0;
+  const estOil = isOdoOnlyDraft ? 0 : draft.oil ?? 0;
   const netProfit = inc - estOil;
 
-  const rows: Record<string, unknown>[] = [
-    buildRow('📅 วันที่บันทึก', fmtDateTh(draft.date), '#0f172a'),
-    buildRow('🛵 ค่ารอบ Grab', `${fmt(draft.grab)} ฿`, '#0f172a'),
-    buildRow('🎁 ทิปมือ', `${fmt(draft.tip)} ฿`, '#0f172a'),
-    buildRow('📦 จำนวนงาน', draft.trips ? `${draft.trips} งาน` : '—', '#6d28d9'),
-  ];
+  const rows: Record<string, unknown>[] = isOdoOnlyDraft
+    ? [
+        buildRow('📅 วันที่บันทึก', fmtDateTh(draft.date), '#0f172a'),
+        buildRow('📟 เลขไมล์วันนี้', `${draft.odometer!.toLocaleString('th-TH')} กม.`, '#2563eb'),
+      ]
+    : [
+        buildRow('📅 วันที่บันทึก', fmtDateTh(draft.date), '#0f172a'),
+        buildRow('🛵 ค่ารอบ Grab', `${fmt(draft.grab)} ฿`, '#0f172a'),
+        buildRow('🎁 ทิปมือ', `${fmt(draft.tip)} ฿`, '#0f172a'),
+        buildRow('📦 จำนวนงาน', draft.trips ? `${draft.trips} งาน` : '—', '#6d28d9'),
+      ];
 
-  if (draft.odometer) {
-    rows.push(buildRow('📟 เลขไมล์วันนี้', `${draft.odometer.toLocaleString('th-TH')} กม.`, '#0f172a'));
+  if (isOdoOnlyDraft) {
     if (prevOdoInfo) {
       rows.push(
         buildRow(
@@ -867,16 +1064,35 @@ export function generateEntryPreviewFlex(
           false
         )
       );
+      const diffKm = Number((draft.odometer! - prevOdoInfo.odometer).toFixed(1));
+      if (diffKm >= 0) {
+        rows.push(buildRow('📏 ส่วนต่างไมล์', `+${diffKm.toFixed(1)} กม. (ไม่คิดค่าน้ำมัน)`, '#475569', '#64748b', false));
+      }
     }
-  }
+  } else {
+    if (draft.odometer) {
+      rows.push(buildRow('📟 เลขไมล์วันนี้', `${draft.odometer.toLocaleString('th-TH')} กม.`, '#0f172a'));
+      if (prevOdoInfo) {
+        rows.push(
+          buildRow(
+            '⏮️ ไมล์ก่อนหน้า',
+            `${prevOdoInfo.odometer.toLocaleString('th-TH')} กม. (${fmtDateSlash(prevOdoInfo.date)})`,
+            '#64748b',
+            '#64748b',
+            false
+          )
+        );
+      }
+    }
 
-  rows.push(buildRow('📍 ระยะทางคำนวณ', draft.distance ? `${draft.distance.toFixed(1)} กม.` : '—', '#2563eb'));
-  rows.push(buildRow('⛽ ค่าน้ำมัน (ประมาณ)', `${fmt(estOil)} ฿`, '#e11d48'));
+    rows.push(buildRow('📍 ระยะทางคำนวณ', draft.distance ? `${draft.distance.toFixed(1)} กม.` : '—', '#2563eb'));
+    rows.push(buildRow('⛽ ค่าน้ำมัน (ประมาณ)', `${fmt(estOil)} ฿`, '#e11d48'));
+  }
 
   if (draft.oil_real > 0) {
     rows.push(buildRow('⛽ เติมน้ำมันจริง', `${fmt(draft.oil_real)} ฿`, '#475569'));
   }
-  if (draft.hours) {
+  if (!isOdoOnlyDraft && draft.hours) {
     rows.push(buildRow('⏱️ ชั่วโมงวิ่งงาน', formatDuration(draft.hours, 'full'), '#0f172a'));
   }
   if (draft.withdraw > 0) {
@@ -891,7 +1107,9 @@ export function generateEntryPreviewFlex(
 
   return {
     type: 'flex',
-    altText: `📝 พรีวิวก่อนบันทึก ${fmtDateSlash(draft.date)}: กำไร ${fmt(netProfit)} ฿`,
+    altText: isOdoOnlyDraft
+      ? `📟 พรีวิวบันทึกไมล์ ${fmtDateSlash(draft.date)}: ${draft.odometer!.toLocaleString('th-TH')} กม.`
+      : `📝 พรีวิวก่อนบันทึก ${fmtDateSlash(draft.date)}: กำไร ${fmt(netProfit)} ฿`,
     contents: {
       type: 'bubble',
       size: 'mega',
@@ -901,10 +1119,10 @@ export function generateEntryPreviewFlex(
         backgroundColor: '#0f172a',
         paddingAll: '18px',
         contents: [
-          { type: 'text', text: 'CONFIRM ENTRY', color: '#34d399', size: 'xxs', weight: 'bold' },
+          { type: 'text', text: isOdoOnlyDraft ? 'CONFIRM ODOMETER' : 'CONFIRM ENTRY', color: isOdoOnlyDraft ? '#60a5fa' : '#34d399', size: 'xxs', weight: 'bold' },
           {
             type: 'text',
-            text: '📝 ตรวจสอบข้อมูลก่อนบันทึก',
+            text: isOdoOnlyDraft ? '📟 ตรวจสอบเลขไมล์ก่อนบันทึก' : '📝 ตรวจสอบข้อมูลก่อนบันทึก',
             color: '#ffffff',
             size: 'lg',
             weight: 'bold',
@@ -930,27 +1148,57 @@ export function generateEntryPreviewFlex(
         backgroundColor: '#f8fafc',
         paddingAll: '18px',
         contents: [
-          {
-            type: 'box',
-            layout: 'vertical',
-            backgroundColor: '#ffffff',
-            cornerRadius: '14px',
-            paddingAll: '14px',
-            borderColor: '#e2e8f0',
-            borderWidth: '1px',
-            contents: [
-              { type: 'text', text: 'กำไรสุทธิโดยประมาณ', size: 'xs', color: '#64748b', align: 'center' },
-              {
-                type: 'text',
-                text: `${netProfit >= 0 ? '+' : ''}${fmt(netProfit)} ฿`,
-                size: '2xl',
-                color: netProfit >= 0 ? '#00b14f' : '#ef4444',
-                weight: 'bold',
-                align: 'center',
-                margin: 'xs',
+          isOdoOnlyDraft
+            ? {
+                type: 'box',
+                layout: 'vertical',
+                backgroundColor: '#ffffff',
+                cornerRadius: '14px',
+                paddingAll: '14px',
+                borderColor: '#bfdbfe',
+                borderWidth: '1px',
+                contents: [
+                  { type: 'text', text: 'บันทึกเฉพาะเลขไมล์ (ไม่ได้วิ่งงาน)', size: 'xs', color: '#64748b', align: 'center' },
+                  {
+                    type: 'text',
+                    text: `${draft.odometer!.toLocaleString('th-TH')} กม.`,
+                    size: '2xl',
+                    color: '#2563eb',
+                    weight: 'bold',
+                    align: 'center',
+                    margin: 'xs',
+                  },
+                  {
+                    type: 'text',
+                    text: 'ไม่คำนวณกำไรและค่าน้ำมัน',
+                    size: 'xxs',
+                    color: '#64748b',
+                    align: 'center',
+                    margin: 'xs',
+                  },
+                ],
+              }
+            : {
+                type: 'box',
+                layout: 'vertical',
+                backgroundColor: '#ffffff',
+                cornerRadius: '14px',
+                paddingAll: '14px',
+                borderColor: '#e2e8f0',
+                borderWidth: '1px',
+                contents: [
+                  { type: 'text', text: 'กำไรสุทธิโดยประมาณ', size: 'xs', color: '#64748b', align: 'center' },
+                  {
+                    type: 'text',
+                    text: `${netProfit >= 0 ? '+' : ''}${fmt(netProfit)} ฿`,
+                    size: '2xl',
+                    color: netProfit >= 0 ? '#00b14f' : '#ef4444',
+                    weight: 'bold',
+                    align: 'center',
+                    margin: 'xs',
+                  },
+                ],
               },
-            ],
-          },
           {
             type: 'box',
             layout: 'vertical',
@@ -1426,7 +1674,7 @@ export function generateHelpFlex(appUrl = DEFAULT_APP_URL) {
               { type: 'text', text: '✍️ พิมพ์บันทึกงานด่วน', size: 'xs', weight: 'bold', color: '#2563eb' },
               {
                 type: 'text',
-                text: 'ตัวอย่าง: "450 ทิป 30 งาน 11 ไมล์ 15420 3.5ชม"\nหรือ "บันทึกเมื่อวาน 380 ระยะ 45 2ชม30นาที ถอน 350"\nหรือวันหยุด: "หยุด พักผ่อน"',
+                text: 'ตัวอย่าง: "450 ทิป 30 งาน 11 ไมล์ 15420 3.5ชม"\nหรือ "บันทึกเมื่อวาน 380 ระยะ 45 2ชม30นาที ถอน 350"\nหรือบันทึกเฉพาะไมล์: "ไมล์ 15420" / "หยุด ไมล์ 15420"',
                 size: 'xs',
                 color: '#334155',
                 wrap: true,

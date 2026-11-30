@@ -137,6 +137,38 @@ export function EditEntryModal({
   if (!editingEntry || typeof document === 'undefined') return null;
 
   const prevOdoInfo = getPreviousOdometerInfo(entries, editingEntry.date);
+  const hasWork =
+    (Number(editingEntry.grab) || 0) > 0 ||
+    (Number(editingEntry.tip) || 0) > 0 ||
+    (Number(editingEntry.trips) || 0) > 0;
+  const isOdoOnly =
+    !hasWork &&
+    editingEntry.odometer !== null &&
+    editingEntry.odometer !== undefined &&
+    Number(editingEntry.odometer) > 0;
+
+  const recalcFromOdoIfTransitionToWork = (next: Entry): Entry => {
+    const nextHasWork =
+      (Number(next.grab) || 0) > 0 ||
+      (Number(next.tip) || 0) > 0 ||
+      (Number(next.trips) || 0) > 0;
+    if (
+      !hasWork &&
+      nextHasWork &&
+      next.odometer !== null &&
+      next.odometer !== undefined &&
+      prevOdoInfo &&
+      Number(next.odometer) >= prevOdoInfo.odometer &&
+      !next.distance
+    ) {
+      const dist = parseFloat((Number(next.odometer) - prevOdoInfo.odometer).toFixed(1));
+      const rate = fuelSettings.rate_km_per_l || 71.4;
+      const price = fuelSettings.manual_price || fuelSettings.last_fetched_price || 39.09;
+      const newOil = dist > 0 ? parseFloat(((dist / rate) * price).toFixed(2)) : next.oil;
+      return { ...next, distance: dist || null, oil: newOil };
+    }
+    return next;
+  };
 
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-150">
@@ -170,7 +202,9 @@ export function EditEntryModal({
                 inputMode="decimal"
                 step="any"
                 value={editingEntry.grab}
-                onChange={(e) => onChange({ ...editingEntry, grab: parseFloat(e.target.value) || 0 })}
+                onChange={(e) =>
+                  onChange(recalcFromOdoIfTransitionToWork({ ...editingEntry, grab: parseFloat(e.target.value) || 0 }))
+                }
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base sm:text-sm font-semibold dark:border-slate-800 dark:bg-slate-800"
               />
             </div>
@@ -181,7 +215,9 @@ export function EditEntryModal({
                 inputMode="decimal"
                 step="any"
                 value={editingEntry.tip}
-                onChange={(e) => onChange({ ...editingEntry, tip: parseFloat(e.target.value) || 0 })}
+                onChange={(e) =>
+                  onChange(recalcFromOdoIfTransitionToWork({ ...editingEntry, tip: parseFloat(e.target.value) || 0 }))
+                }
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base sm:text-sm font-semibold dark:border-slate-800 dark:bg-slate-800"
               />
             </div>
@@ -196,7 +232,12 @@ export function EditEntryModal({
                 value={editingEntry.trips ?? ''}
                 onChange={(e) => {
                   const val = parseInt(e.target.value, 10);
-                  onChange({ ...editingEntry, trips: !isNaN(val) && val > 0 ? val : null });
+                  onChange(
+                    recalcFromOdoIfTransitionToWork({
+                      ...editingEntry,
+                      trips: !isNaN(val) && val > 0 ? val : null,
+                    })
+                  );
                 }}
                 className="w-full rounded-xl border border-violet-200 bg-violet-50/50 px-3 py-2 text-base sm:text-sm font-bold text-violet-700 dark:border-violet-900 dark:bg-violet-950/50 dark:text-violet-300"
               />
@@ -217,7 +258,9 @@ export function EditEntryModal({
                 onChange={(e) => {
                   const odo = parseFloat(e.target.value);
                   const validOdo = !isNaN(odo) && odo > 0 ? odo : null;
-                  if (validOdo !== null && prevOdoInfo && validOdo >= prevOdoInfo.odometer) {
+                  if (!hasWork) {
+                    onChange({ ...editingEntry, odometer: validOdo, distance: null, oil: 0, hours: null });
+                  } else if (validOdo !== null && prevOdoInfo && validOdo >= prevOdoInfo.odometer) {
                     const dist = parseFloat((validOdo - prevOdoInfo.odometer).toFixed(1));
                     const rate = fuelSettings.rate_km_per_l || 71.4;
                     const price = fuelSettings.manual_price || fuelSettings.last_fetched_price || 39.09;
@@ -259,6 +302,12 @@ export function EditEntryModal({
               />
             </div>
           </div>
+
+          {isOdoOnly && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50/80 px-3 py-2 text-[11px] font-medium text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300">
+              📟 บันทึกเฉพาะเลขไมล์ (ไม่ได้วิ่งงาน) — ไม่คิดระยะทางวิ่งงาน ค่าน้ำมัน และกำไร
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ถอนเข้ากรุงศรี (บาท)</label>

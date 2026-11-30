@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Entry } from '@/types';
-import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, formatDuration } from '@/lib/utils';
+import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, formatDuration, workOil, workDistance, workHours } from '@/lib/utils';
 import { TrendingUp, Fuel, Bike, Wallet, ArrowDownRight, Clock, Award, DollarSign, CalendarCheck, PackageCheck } from 'lucide-react';
 import AnalyticsCharts from './AnalyticsCharts';
 
@@ -16,12 +16,12 @@ export default function DashboardTab({ entries }: DashboardTabProps) {
   const totalTip = entries.reduce((s, r) => s + (Number(r.tip) || 0), 0);
   const totalIncome = entries.reduce((s, r) => s + income(r), 0);
   const totalTrips = entries.reduce((s, r) => s + tripsCount(r), 0);
-  const totalOil = entries.reduce((s, r) => s + (Number(r.oil) || 0), 0);
+  const totalOil = entries.reduce((s, r) => s + workOil(r), 0);
   const totalOilReal = entries.reduce((s, r) => s + (Number(r.oil_real) || 0), 0);
-  const totalDistance = entries.reduce((s, r) => s + (Number(r.distance) || 0), 0);
+  const totalDistance = entries.reduce((s, r) => s + workDistance(r), 0);
   const totalCredit = entries.reduce((s, r) => s + (Number(r.credit) || 0), 0);
   const totalWithdraw = entries.reduce((s, r) => s + (Number(r.withdraw) || 0), 0);
-  const totalHours = entries.reduce((s, r) => s + (Number(r.hours) || 0), 0);
+  const totalHours = entries.reduce((s, r) => s + workHours(r), 0);
   const totalProfit = entries.reduce((s, r) => s + profit(r), 0);
 
   const avgProfit = workRows.length ? totalProfit / workRows.length : 0;

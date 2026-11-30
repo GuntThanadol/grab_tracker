@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Entry } from '@/types';
-import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, fmtDateTh, fmtDateSlash, TH_DOWS, TH_DOWS_S, formatDuration } from '@/lib/utils';
+import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, fmtDateTh, fmtDateSlash, TH_DOWS, TH_DOWS_S, formatDuration, isOdometerOnlyEntry, odometerValue, workOil, workDistance, workHours } from '@/lib/utils';
 import { TrendingUp, Calendar, Zap, Bike, Award, Layers, Info, X } from 'lucide-react';
 
 interface AnalyticsChartsProps {
@@ -50,9 +50,9 @@ export default function AnalyticsCharts({ entries }: AnalyticsChartsProps) {
     filteredEntries.forEach((r) => {
       const inc = income(r);
       const prof = profit(r);
-      const o = Number(r.oil) || 0;
-      const d = Number(r.distance) || 0;
-      const h = Number(r.hours) || 0;
+      const o = workOil(r);
+      const d = workDistance(r);
+      const h = workHours(r);
 
       if (inc > maxInc) maxInc = inc;
       if (prof > maxProf) maxProf = prof;
@@ -122,9 +122,9 @@ export default function AnalyticsCharts({ entries }: AnalyticsChartsProps) {
         g.workDays += 1;
         g.totalProfit += profit(r);
         g.totalIncome += income(r);
-        g.totalOil += Number(r.oil) || 0;
-        g.totalDistance += Number(r.distance) || 0;
-        g.totalHours += Number(r.hours) || 0;
+        g.totalOil += workOil(r);
+        g.totalDistance += workDistance(r);
+        g.totalHours += workHours(r);
       }
     });
 
@@ -158,8 +158,8 @@ export default function AnalyticsCharts({ entries }: AnalyticsChartsProps) {
   const benchmark = useMemo(() => {
     const work = filteredEntries.filter(isWorkDay);
     const sumProfit = work.reduce((s, r) => s + profit(r), 0);
-    const sumDistance = work.reduce((s, r) => s + (Number(r.distance) || 0), 0);
-    const sumHours = work.reduce((s, r) => s + (Number(r.hours) || 0), 0);
+    const sumDistance = work.reduce((s, r) => s + workDistance(r), 0);
+    const sumHours = work.reduce((s, r) => s + workHours(r), 0);
     const sumIncome = work.reduce((s, r) => s + income(r), 0);
 
     return {
@@ -206,7 +206,7 @@ export default function AnalyticsCharts({ entries }: AnalyticsChartsProps) {
 
   const pointsOil = filteredEntries.map((r, i) => ({
     x: getX(i, count),
-    y: getY(Number(r.oil) || 0, profitYMax),
+    y: getY(workOil(r), profitYMax),
     entry: r,
   }));
 
@@ -234,8 +234,8 @@ export default function AnalyticsCharts({ entries }: AnalyticsChartsProps) {
 
   // Mode 4: Efficiency points
   const effPoints = filteredEntries.map((r, i) => {
-    const h = Number(r.hours) || 0;
-    const d = Number(r.distance) || 0;
+    const h = workHours(r);
+    const d = workDistance(r);
     const hourly = h > 0 ? profit(r) / h : 0;
     const perKm = d > 0 ? income(r) / d : 0;
     return {
@@ -387,40 +387,58 @@ export default function AnalyticsCharts({ entries }: AnalyticsChartsProps) {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/60 dark:border-emerald-800/60 pb-2 pr-7">
               <div className="font-bold flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300">
                 <span>📅 {fmtDateSlash(selectedEntry.date)} ({fmtDateTh(selectedEntry.date)})</span>
-                {!isWorkDay(selectedEntry) && (
-                  <span className="rounded bg-slate-200 px-1.5 py-0.2 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-400">
-                    วันหยุด
+                {isOdometerOnlyEntry(selectedEntry) ? (
+                  <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                    📟 บันทึกไมล์ (ไม่ได้วิ่งงาน)
                   </span>
+                ) : (
+                  !isWorkDay(selectedEntry) && (
+                    <span className="rounded bg-slate-200 px-1.5 py-0.2 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                      วันหยุด
+                    </span>
+                  )
                 )}
               </div>
-              <div className="font-black text-sm text-emerald-700 dark:text-emerald-400">
-                กำไรสุทธิ: {fmt(profit(selectedEntry))} ฿
-              </div>
+              {isOdometerOnlyEntry(selectedEntry) ? (
+                <div className="font-black text-sm text-blue-700 dark:text-blue-400 font-mono">
+                  เลขไมล์: {odometerValue(selectedEntry)?.toLocaleString('th-TH')} กม.
+                </div>
+              ) : (
+                <div className="font-black text-sm text-emerald-700 dark:text-emerald-400">
+                  กำไรสุทธิ: {fmt(profit(selectedEntry))} ฿
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 text-[11px]">
               <div>
                 <span className="text-slate-500 dark:text-slate-400 block">รายได้ Grab + Tip:</span>
-                <strong className="text-slate-900 dark:text-white font-mono">{fmt(income(selectedEntry))} ฿</strong>
-                <span className="text-slate-400 block text-[10px]">(Grab {fmt(selectedEntry.grab)} | Tip {fmt(selectedEntry.tip)})</span>
+                <strong className="text-slate-900 dark:text-white font-mono">
+                  {isOdometerOnlyEntry(selectedEntry) ? '—' : `${fmt(income(selectedEntry))} ฿`}
+                </strong>
+                {!isOdometerOnlyEntry(selectedEntry) && (
+                  <span className="text-slate-400 block text-[10px]">(Grab {fmt(selectedEntry.grab)} | Tip {fmt(selectedEntry.tip)})</span>
+                )}
               </div>
               <div>
                 <span className="text-slate-500 dark:text-slate-400 block">ค่าน้ำมัน (ประมาณ/จริง):</span>
-                <strong className="text-rose-600 dark:text-rose-400 font-mono">{fmt(selectedEntry.oil)} ฿</strong>
+                <strong className="text-rose-600 dark:text-rose-400 font-mono">
+                  {workOil(selectedEntry) > 0 ? `${fmt(workOil(selectedEntry))} ฿` : '—'}
+                </strong>
                 <span className="text-slate-400 block text-[10px]">(เติมจริง {fmt(selectedEntry.oil_real)} ฿)</span>
               </div>
               <div>
                 <span className="text-slate-500 dark:text-slate-400 block">จำนวนงาน & ระยะทาง:</span>
                 <strong className="text-blue-600 dark:text-blue-400 font-mono">
-                  {tripsCount(selectedEntry) > 0 ? `${tripsCount(selectedEntry)} งาน` : '—'} • {selectedEntry.distance ? `${selectedEntry.distance} กม.` : '—'} • {formatDuration(selectedEntry.hours, 'short')}
+                  {tripsCount(selectedEntry) > 0 ? `${tripsCount(selectedEntry)} งาน` : '—'} • {workDistance(selectedEntry) > 0 ? `${workDistance(selectedEntry)} กม.` : '—'} • {formatDuration(workHours(selectedEntry) || null, 'short')}
                 </strong>
               </div>
               <div>
                 <span className="text-slate-500 dark:text-slate-400 block">อัตราเฉลี่ย:</span>
                 <strong className="text-emerald-600 dark:text-emerald-400 font-mono">
-                  {selectedEntry.hours ? `${(profit(selectedEntry) / selectedEntry.hours).toFixed(1)} ฿/ชม.` : '—'}
+                  {workHours(selectedEntry) > 0 ? `${(profit(selectedEntry) / workHours(selectedEntry)).toFixed(1)} ฿/ชม.` : '—'}
                   {' '}|{' '}
-                  {selectedEntry.distance ? `${(income(selectedEntry) / selectedEntry.distance).toFixed(2)} ฿/กม.` : '—'}
+                  {workDistance(selectedEntry) > 0 ? `${(income(selectedEntry) / workDistance(selectedEntry)).toFixed(2)} ฿/กม.` : '—'}
                 </strong>
               </div>
             </div>
@@ -594,7 +612,7 @@ export default function AnalyticsCharts({ entries }: AnalyticsChartsProps) {
               <div className="flex h-56 items-end gap-1 sm:gap-2 overflow-x-auto pb-2 pt-4">
                 {filteredEntries.map((r) => {
                   const inc = income(r);
-                  const o = Number(r.oil) || 0;
+                  const o = workOil(r);
                   const p = profit(r);
                   const isW = isWorkDay(r);
                   const isSelected = selectedEntry?.id === r.id;

@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Entry, FuelSettings, UserRole } from '@/types';
 import { supabase } from '@/lib/supabase';
 import { getAuthorizationHeaders } from '@/lib/auth';
-import { fmt, fmtInt, fmtDateSlash, fmtDateTh, isWorkDay, income, profit, tripsCount, setLocalCustomTrip, odometerValue, setLocalCustomOdometer, TH_MONTHS, formatDuration } from '@/lib/utils';
+import { fmt, fmtInt, fmtDateSlash, fmtDateTh, isWorkDay, income, profit, tripsCount, setLocalCustomTrip, odometerValue, setLocalCustomOdometer, TH_MONTHS, formatDuration, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
 import { exportEntriesToExcel, parseExcelBuffer } from '@/lib/excel';
 import { Search, Edit2, Trash2, Loader2, Send, Calendar, Gift, RotateCcw } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -177,9 +177,9 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
         case 'tip_desc':
           return (Number(b.tip) || 0) - (Number(a.tip) || 0);
         case 'distance_desc':
-          return (Number(b.distance) || 0) - (Number(a.distance) || 0);
+          return workDistance(b) - workDistance(a);
         case 'hours_desc':
-          return (Number(b.hours) || 0) - (Number(a.hours) || 0);
+          return workHours(b) - workHours(a);
         case 'date_desc':
         default:
           return b.date.localeCompare(a.date);
@@ -225,9 +225,9 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
     const sumIncome = filteredEntries.reduce((s, r) => s + income(r), 0);
     const sumTrips = filteredEntries.reduce((s, r) => s + tripsCount(r), 0);
     const sumProfit = filteredEntries.reduce((s, r) => s + profit(r), 0);
-    const sumOil = filteredEntries.reduce((s, r) => s + (Number(r.oil) || 0), 0);
-    const sumDist = filteredEntries.reduce((s, r) => s + (Number(r.distance) || 0), 0);
-    const sumHours = filteredEntries.reduce((s, r) => s + (Number(r.hours) || 0), 0);
+    const sumOil = filteredEntries.reduce((s, r) => s + workOil(r), 0);
+    const sumDist = filteredEntries.reduce((s, r) => s + workDistance(r), 0);
+    const sumHours = filteredEntries.reduce((s, r) => s + workHours(r), 0);
     const incCount = filteredEntries.filter((r) => checkHasAnyInc(r.note)).length;
     const specialIncCount = filteredEntries.filter((r) => checkHasSpecialInc(r.note)).length;
     const gemIncCount = filteredEntries.filter((r) => checkHasGemInc(r.note)).length;
@@ -278,16 +278,22 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
     setLocalCustomTrip(editingEntry.date, parsedTrips);
     setLocalCustomOdometer(editingEntry.date, parsedOdo);
 
+    const hasWork =
+      (Number(editingEntry.grab) || 0) > 0 ||
+      (Number(editingEntry.tip) || 0) > 0 ||
+      (parsedTrips !== null && parsedTrips > 0);
+    const odoOnly = !hasWork && parsedOdo !== null && parsedOdo > 0;
+
     const baseUpdate = {
       date: editingEntry.date,
       grab: Number(editingEntry.grab) || 0,
       tip: Number(editingEntry.tip) || 0,
-      distance: editingEntry.distance ? Number(editingEntry.distance) : null,
-      oil: Number(editingEntry.oil) || 0,
+      distance: odoOnly ? null : editingEntry.distance ? Number(editingEntry.distance) : null,
+      oil: odoOnly ? 0 : Number(editingEntry.oil) || 0,
       oil_real: Number(editingEntry.oil_real) || 0,
       credit: Number(editingEntry.credit) || 0,
       withdraw: Number(editingEntry.withdraw) || 0,
-      hours: editingEntry.hours ? Number(Number(editingEntry.hours).toFixed(2)) : null,
+      hours: odoOnly ? null : editingEntry.hours ? Number(Number(editingEntry.hours).toFixed(2)) : null,
       note: editingEntry.note || '',
       updated_at: new Date().toISOString(),
     };
@@ -812,9 +818,13 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                 filteredEntries.map((r) => {
                   const p = profit(r);
                   const isW = isWorkDay(r);
+                  const isOdoOnly = isOdometerOnlyEntry(r);
                   const tCount = tripsCount(r);
                   const odoVal = odometerValue(r);
-                  const distVal = r.distance ? parseFloat(r.distance.toString()).toFixed(1) : '—';
+                  const wDist = workDistance(r);
+                  const wOil = workOil(r);
+                  const wHours = workHours(r);
+                  const distVal = wDist > 0 ? wDist.toFixed(1) : '—';
 
                   return (
                     <tr
@@ -851,10 +861,20 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                         )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right font-bold text-emerald-600 dark:text-emerald-400">
-                        {fmt(income(r))}
+                        {isOdoOnly ? <span className="text-slate-300 font-normal">—</span> : fmt(income(r))}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right font-bold text-blue-600 dark:text-blue-400">
-                        {distVal !== '—' ? (
+                        {isOdoOnly && odoVal !== null ? (
+                          <div className="flex flex-col items-end gap-0.5">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-mono">
+                              <span>📟</span>
+                              <span>{odoVal.toLocaleString('th-TH')} กม.</span>
+                            </span>
+                            <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                              บันทึกไมล์ (ไม่วิ่งงาน)
+                            </span>
+                          </div>
+                        ) : distVal !== '—' ? (
                           <div>
                             <div>{distVal} กม.</div>
                             {odoVal !== null && (
@@ -872,7 +892,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                         )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right font-medium text-rose-600 dark:text-rose-400">
-                        {Number(r.oil) > 0 ? fmt(r.oil) : <span className="text-slate-300">—</span>}
+                        {wOil > 0 ? fmt(wOil) : <span className="text-slate-300">—</span>}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-400">
                         {Number(r.oil_real) > 0 ? fmt(r.oil_real) : <span className="text-slate-300">—</span>}
@@ -885,14 +905,23 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                       </td>
                       <td
                         className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-300 font-medium"
-                        title={r.hours && Number(r.hours) > 0 ? `${Number(r.hours).toFixed(2)} ชม.` : undefined}
+                        title={wHours > 0 ? `${wHours.toFixed(2)} ชม.` : undefined}
                       >
-                        {r.hours && Number(r.hours) > 0 ? formatDuration(r.hours, 'short') : <span className="text-slate-300">—</span>}
+                        {wHours > 0 ? formatDuration(wHours, 'short') : <span className="text-slate-300">—</span>}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right">
-                        <span className={`font-black ${p >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
-                          {fmt(p)}
-                        </span>
+                        {isOdoOnly ? (
+                          <span
+                            className="text-xs font-medium text-slate-400 dark:text-slate-500"
+                            title="บันทึกเฉพาะเลขไมล์ ไม่คิดกำไร"
+                          >
+                            —
+                          </span>
+                        ) : (
+                          <span className={`font-black ${p >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
+                            {fmt(p)}
+                          </span>
+                        )}
                       </td>
                       <td className="max-w-[170px] px-3 py-3 text-xs text-slate-500 dark:text-slate-400" title={r.note || ''}>
                         {r.note ? (
@@ -929,7 +958,14 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                               )}
                             </button>
                             <button
-                              onClick={() => setEditingEntry({ ...r, trips: tCount > 0 ? tCount : null, odometer: odoVal })}
+                              onClick={() =>
+                                setEditingEntry({
+                                  ...r,
+                                  trips: tCount > 0 ? tCount : null,
+                                  odometer: odoVal,
+                                  ...(isOdoOnly ? { distance: null, oil: 0, hours: null } : {}),
+                                })
+                              }
                               title="แก้ไขข้อมูล"
                               className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-emerald-600 dark:hover:bg-slate-800 transition active:scale-95"
                             >

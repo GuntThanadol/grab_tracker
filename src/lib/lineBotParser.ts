@@ -10,7 +10,7 @@ export type BotCommand =
   | { kind: 'query_maintenance' }
   | { kind: 'query_goals' }
   | { kind: 'help' }
-  | { kind: 'rest_day'; date: string; note: string }
+  | { kind: 'rest_day'; date: string; note: string; odometer?: number | null }
   | { kind: 'add_field'; field: 'tip' | 'oil_real'; amount: number; date: string }
   | { kind: 'set_goal'; target: 'daily' | 'weekly_trips' | 'monthly'; value: number }
   | { kind: 'reset_maint'; target: 'engine_oil' | 'gear_oil'; odometer: number | null }
@@ -116,10 +116,20 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
     return { kind: 'query_goals' };
   }
 
-  // 3. Rest day command
+  // 3. Rest day command (supports optional odometer e.g. `หยุด ไมล์ 15420`)
   if (/^หยุด(\s+.*)?$/i.test(text)) {
-    const note = text.replace(/^หยุด\s*/i, '').trim() || 'หยุด';
-    return { kind: 'rest_day', date: todayStr, note };
+    let restText = text.replace(/^หยุด\s*/i, '').trim();
+    const odoMatch = restText.match(/(?:ไมล์|เลขไมล์|odo)\s*(\d+(?:\.\d+)?)/i);
+    let odometer: number | null = null;
+    if (odoMatch) {
+      const val = parseFloat(odoMatch[1]);
+      if (Number.isFinite(val) && val > 0) {
+        odometer = Number(val.toFixed(1));
+      }
+      restText = restText.replace(odoMatch[0], ' ').replace(/\s+/g, ' ').trim();
+    }
+    const note = restText || 'หยุด';
+    return { kind: 'rest_day', date: todayStr, note, odometer };
   }
 
   // 4. Quick incremental additions (`+ทิป 25`, `เติมน้ำมัน 120`)
@@ -165,15 +175,16 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
     };
   }
 
-  // 7. Shorthand Work Entry (`450 ทิป 30 งาน 11 ไมล์ 15420 3.5ชม`, `บันทึก ...`)
-  const startsWithRecordPrefix = /^(?:บันทึก|ส่งงาน|สรุปงาน)\b/i.test(text);
+  // 7. Shorthand Work Entry (`450 ทิป 30 งาน 11 ไมล์ 15420 3.5ชม`, `บันทึก ...`, or standalone `ไมล์ 15420`)
+  const startsWithRecordPrefix = /^(?:บันทึก|ส่งงาน|สรุปงาน|บันทึกไมล์)\b/i.test(text);
+  const startsWithStandaloneOdo = /^(?:ไมล์|เลขไมล์|odo)\s*\d+(?:\.\d+)?(?:\s|$)/i.test(text);
   const hasDriverKeyword = /(?:ทิป|งาน|รอบ|ไมล์|ระยะ|กม|ชม\.?|ชั่วโมง|นาที|ถอน|เครดิต|เติมจริง|น้ำมัน|โน้ต|หมายเหตุ|\d+:\d+)/i.test(
     text
   );
   const startsWithNumber = /^\d+(?:\.\d+)?\b/.test(text);
 
-  if (startsWithRecordPrefix || (startsWithNumber && hasDriverKeyword)) {
-    let working = text.replace(/^(?:บันทึก|ส่งงาน|สรุปงาน)\s*/i, '').trim();
+  if (startsWithRecordPrefix || startsWithStandaloneOdo || (startsWithNumber && hasDriverKeyword)) {
+    let working = text.replace(/^(?:บันทึกไมล์|บันทึก|ส่งงาน|สรุปงาน)\s*/i, '').trim();
 
     // Extract note first so numbers inside note aren't parsed as fields
     let note = '';

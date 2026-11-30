@@ -31,7 +31,7 @@ export async function getMonthlyProfitForDate(client: SupabaseClient, dateStr: s
   const { start, end } = getMonthRange(dateStr, 0);
   const { data } = await client
     .from('entries')
-    .select('grab, tip, oil')
+    .select('date, grab, tip, trips, odometer, oil, note')
     .gte('date', start)
     .lte('date', end);
   if (!data) return 0;
@@ -132,7 +132,7 @@ export async function buildGoalsMessage(client: SupabaseClient, todayStr: string
   const [{ data: todayRow }, { data: weekRows }, { data: monthRows }] = await Promise.all([
     client.from('entries').select('*').eq('date', todayStr).maybeSingle(),
     client.from('entries').select('*').gte('date', week.start).lte('date', week.end),
-    client.from('entries').select('grab, tip, oil').gte('date', month.start).lte('date', month.end),
+    client.from('entries').select('date, grab, tip, trips, odometer, oil, note').gte('date', month.start).lte('date', month.end),
   ]);
 
   const todayProfit = todayRow ? profit(todayRow as Entry) : 0;
@@ -166,16 +166,27 @@ export async function prepareEntryDraft(client: SupabaseClient, rawDraft: Parsed
     client.from('entries').select('id').eq('date', draft.date).maybeSingle(),
   ]);
 
-  if (draft.odometer && prevOdoInfo && draft.odometer >= prevOdoInfo.odometer && !draft.distance) {
-    draft.distance = Number((draft.odometer - prevOdoInfo.odometer).toFixed(1));
-  }
+  const isWorkDraft =
+    draft.grab > 0 ||
+    draft.tip > 0 ||
+    (draft.trips !== null && draft.trips > 0) ||
+    (draft.hours !== null && draft.hours > 0);
 
-  if (draft.distance && draft.distance > 0 && draft.oil === null) {
-    const price = fuelSettings.manual_price || fuelSettings.last_fetched_price || 39.09;
-    const rate = fuelSettings.rate_km_per_l || 71.4;
-    draft.oil = Number(((draft.distance / rate) * price).toFixed(2));
-  } else if (draft.oil === null) {
+  if (!isWorkDraft && draft.odometer) {
+    draft.distance = null;
     draft.oil = 0;
+  } else {
+    if (draft.odometer && prevOdoInfo && draft.odometer >= prevOdoInfo.odometer && !draft.distance) {
+      draft.distance = Number((draft.odometer - prevOdoInfo.odometer).toFixed(1));
+    }
+
+    if (draft.distance && draft.distance > 0 && draft.oil === null) {
+      const price = fuelSettings.manual_price || fuelSettings.last_fetched_price || 39.09;
+      const rate = fuelSettings.rate_km_per_l || 71.4;
+      draft.oil = Number(((draft.distance / rate) * price).toFixed(2));
+    } else if (draft.oil === null) {
+      draft.oil = 0;
+    }
   }
 
   // Save full draft in bot_settings if table exists (preserves long notes beyond 300-char postback limit)
