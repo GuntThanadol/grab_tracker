@@ -5,7 +5,8 @@ import {
   generateHelpFlex,
   ParsedEntryDraft,
 } from '@/lib/lineFlex';
-import { replyLineMessages, verifyLineSignature } from '@/lib/lineApi';
+import { replyLineMessages, showLineLoadingAnimation, verifyLineSignature } from '@/lib/lineApi';
+import { askGrabAiAssistant } from '@/lib/lineAi';
 import { decodeDraftPostback, parseLineCommand } from '@/lib/lineBotParser';
 import {
   buildDailyReportMessage,
@@ -43,6 +44,8 @@ interface LineWebhookEvent {
     data?: string;
   };
 }
+
+export const maxDuration = 30;
 
 export async function GET() {
   return NextResponse.json({ ok: true, service: 'Grab Tracker LINE Webhook' });
@@ -529,13 +532,26 @@ export async function POST(req: NextRequest) {
           continue;
         }
 
-        // Unknown command fallback
+        // AI Q&A (explicit `ถาม ...` or free-form natural language fallback)
+        const aiQuestion = cmd.kind === 'ask_ai' ? cmd.question : cmd.raw;
+        void showLineLoadingAnimation(senderId, accessToken, 20);
+        const aiRes = await askGrabAiAssistant(adminDb, aiQuestion, todayStr);
+        if (aiRes.configured) {
+          await replyLineMessages(
+            replyToken,
+            [{ type: 'text', text: aiRes.replyText }],
+            accessToken
+          );
+          continue;
+        }
+
+        // Fallback guidance when GEMINI_API_KEY is not configured yet
         await replyLineMessages(
           replyToken,
           [
             {
               type: 'text',
-              text: '🤖 ไม่เข้าใจคำสั่งนี้ครับ ลองเลือกจากปุ่มด้านล่าง หรือพิมพ์ "ช่วยเหลือ" เพื่อดูตัวอย่างคำสั่งและการพิมพ์บันทึกงานครับ',
+              text: '🤖 ไม่เข้าใจคำสั่งนี้ครับ ลองเลือกจากปุ่มด้านล่าง หรือพิมพ์ "ช่วยเหลือ" เพื่อดูตัวอย่างคำสั่ง\n\n💡 หากต้องการให้บอทตอบคำถามภาษาพูดได้ฟรี สามารถเพิ่ม GEMINI_API_KEY ในการตั้งค่าเซิร์ฟเวอร์ได้เลยครับ',
             },
           ],
           accessToken

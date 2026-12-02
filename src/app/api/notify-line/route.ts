@@ -22,6 +22,7 @@ export async function GET(req: NextRequest) {
   const hasChannelSecret = Boolean(process.env.LINE_CHANNEL_SECRET?.trim());
   const hasServiceRoleKey = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
   const hasCronSecret = Boolean(process.env.CRON_SECRET?.trim());
+  const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY?.trim());
 
   return NextResponse.json({
     success: true,
@@ -31,6 +32,7 @@ export async function GET(req: NextRequest) {
     hasChannelSecret,
     hasServiceRoleKey,
     hasCronSecret,
+    hasGeminiKey,
   });
 }
 

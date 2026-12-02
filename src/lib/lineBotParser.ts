@@ -15,6 +15,7 @@ export type BotCommand =
   | { kind: 'set_goal'; target: 'daily' | 'weekly_trips' | 'monthly'; value: number }
   | { kind: 'reset_maint'; target: 'engine_oil' | 'gear_oil'; odometer: number | null }
   | { kind: 'entry_draft'; draft: ParsedEntryDraft }
+  | { kind: 'ask_ai'; question: string }
   | { kind: 'unknown'; raw: string };
 
 /**
@@ -78,6 +79,12 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
   // 1. Help
   if (/^(ช่วยเหลือ|วิธีใช้|คำสั่ง|เมนู|help|\?)$/i.test(lower)) {
     return { kind: 'help' };
+  }
+
+  // 1b. Explicit AI Q&A trigger (`ถาม ...`, `ai ...`, `ถาม ai ...`)
+  const explicitAiMatch = text.match(/^(?:ถาม\s*ai|ถาม|ai)\s+(.+)$/i);
+  if (explicitAiMatch && explicitAiMatch[1].trim()) {
+    return { kind: 'ask_ai', question: explicitAiMatch[1].trim() };
   }
 
   // 2. Simple queries

@@ -32,6 +32,7 @@ interface EnvStatus {
   hasChannelSecret: boolean;
   hasServiceRoleKey: boolean;
   hasCronSecret: boolean;
+  hasGeminiKey: boolean;
 }
 
 const DEFAULT_SETTINGS: BotSettings = {
@@ -177,6 +178,7 @@ export default function LineSettingsModal({ isOpen, onClose, entries = [] }: Lin
             hasChannelSecret: Boolean(st.hasChannelSecret),
             hasServiceRoleKey: Boolean(st.hasServiceRoleKey),
             hasCronSecret: Boolean(st.hasCronSecret),
+            hasGeminiKey: Boolean(st.hasGeminiKey),
           });
         }
         if (settingsRes.ok) {
@@ -372,6 +374,7 @@ export default function LineSettingsModal({ isOpen, onClose, entries = [] }: Lin
                     { key: 'hasUserId', label: 'LINE User ID' },
                     { key: 'hasChannelSecret', label: 'Channel Secret' },
                     { key: 'hasServiceRoleKey', label: 'Service Role Key' },
+                    { key: 'hasGeminiKey', label: 'Gemini AI Key' },
                   ].map((item) => {
                     const ok = envStatus ? envStatus[item.key as keyof EnvStatus] : false;
                     return (

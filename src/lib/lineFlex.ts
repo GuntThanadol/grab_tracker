@@ -1701,6 +1701,26 @@ export function generateHelpFlex(appUrl = DEFAULT_APP_URL) {
               },
             ],
           },
+          {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#ffffff',
+            cornerRadius: '14px',
+            paddingAll: '14px',
+            borderColor: '#e2e8f0',
+            borderWidth: '1px',
+            spacing: 'xs',
+            contents: [
+              { type: 'text', text: '🤖 ถาม-ตอบ AI อัจฉริยะ (คุยอิสระ)', size: 'xs', weight: 'bold', color: '#ea580c' },
+              {
+                type: 'text',
+                text: '• "เดือนนี้วิ่งวันไหนคุ้มสุด?"\n• "ต้องวิ่งอีกกี่วันครบเป้าเดือน?"\n• "ถาม อธิบายวิธีดูแล Wave 125i"',
+                size: 'xs',
+                color: '#334155',
+                wrap: true,
+              },
+            ],
+          },
         ],
       },
       footer: {

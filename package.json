@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@e965/xlsx": "^0.20.3",
+    "@google/genai": "^3.6.1",
     "@supabase/supabase-js": "~2.90.0",
     "canvas-confetti": "^1.9.4",
     "lucide-react": "^1.47.0",

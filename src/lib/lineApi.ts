@@ -154,3 +154,24 @@ export async function pushLineMessages(
 
   return { ok: true, status: res.status };
 }
+
+/**
+ * Triggers LINE's native typing/loading indicator in 1-on-1 chat (free, no push quota).
+ * Clamps duration to LINE's valid 5..60s increments of 5. Silently ignores errors.
+ */
+export async function showLineLoadingAnimation(
+  chatId: string,
+  accessToken = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim(),
+  loadingSeconds = 20
+): Promise<void> {
+  if (!chatId || !accessToken) return;
+  const clamped = Math.min(60, Math.max(5, Math.round(loadingSeconds / 5) * 5));
+  await fetch('https://api.line.me/v2/bot/chat/loading/start', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ chatId, loadingSeconds: clamped }),
+  }).catch(() => {});
+}
