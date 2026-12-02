@@ -5,7 +5,7 @@ import {
   generateHelpFlex,
   ParsedEntryDraft,
 } from '@/lib/lineFlex';
-import { replyLineMessages, showLineLoadingAnimation, verifyLineSignature } from '@/lib/lineApi';
+import { pushLineMessages, replyLineMessages, showLineLoadingAnimation, verifyLineSignature } from '@/lib/lineApi';
 import { askGrabAiAssistant } from '@/lib/lineAi';
 import { decodeDraftPostback, parseLineCommand } from '@/lib/lineBotParser';
 import {
@@ -537,11 +537,15 @@ export async function POST(req: NextRequest) {
         void showLineLoadingAnimation(senderId, accessToken, 20);
         const aiRes = await askGrabAiAssistant(adminDb, aiQuestion, todayStr);
         if (aiRes.configured) {
-          await replyLineMessages(
+          const replyRes = await replyLineMessages(
             replyToken,
             [{ type: 'text', text: aiRes.replyText }],
             accessToken
           );
+          if (!replyRes.ok) {
+            console.error('LINE AI reply failed, falling back to push:', replyRes.error);
+            await pushLineMessages(senderId, [{ type: 'text', text: aiRes.replyText }], accessToken);
+          }
           continue;
         }
 

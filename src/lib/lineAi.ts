@@ -23,8 +23,12 @@ import {
 } from '@/lib/utils';
 import { Entry } from '@/types';
 
-const PRIMARY_MODEL = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash';
-const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+const CONFIGURED_MODEL = process.env.GEMINI_MODEL?.trim();
+const DEFAULT_MODEL_ORDER = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'] as const;
+
+function getThinkingLevelForModel(model: string): 'minimal' | 'low' {
+  return model.toLowerCase().includes('lite') ? 'minimal' : 'low';
+}
 
 function summarizeRows(rows: Entry[]) {
   const workRows = rows.filter(isWorkDay);
@@ -60,6 +64,37 @@ function summarizeRows(rows: Entry[]) {
     avgIncomePerKm: totalDist > 0 ? totalIncome / totalDist : 0,
     workRows,
   };
+}
+
+function summarizeMonthHighlights(label: string, workRows: Entry[]): string {
+  if (workRows.length === 0) return `${label}: ยังไม่มีวันวิ่งงาน`;
+
+  let bestProfitDay: Entry | null = null;
+  let worstProfitDay: Entry | null = null;
+  let bestHourlyDay: Entry | null = null;
+  let bestHourlyVal = -1;
+
+  for (const r of workRows) {
+    if (!bestProfitDay || profit(r) > profit(bestProfitDay)) bestProfitDay = r;
+    if (!worstProfitDay || profit(r) < profit(worstProfitDay)) worstProfitDay = r;
+    const hrs = workHours(r);
+    if (hrs > 0) {
+      const rate = income(r) / hrs;
+      if (rate > bestHourlyVal) {
+        bestHourlyVal = rate;
+        bestHourlyDay = r;
+      }
+    }
+  }
+
+  const parts = [
+    `${label} วันกำไรสูงสุด: ${bestProfitDay!.date} (${fmt(profit(bestProfitDay!))} ฿, ${tripsCount(bestProfitDay!)} งาน, ${workHours(bestProfitDay!)} ชม.)`,
+    `วันกำไรต่ำสุด: ${worstProfitDay!.date} (${fmt(profit(worstProfitDay!))} ฿)`,
+  ];
+  if (bestHourlyDay) {
+    parts.push(`วันรายได้ต่อชม.สูงสุด: ${bestHourlyDay.date} (${bestHourlyVal.toFixed(0)} ฿/ชม., กำไร ${fmt(profit(bestHourlyDay))} ฿)`);
+  }
+  return parts.join(' | ');
 }
 
 function getThaiDowIndex(dateStr: string): number {
@@ -107,14 +142,6 @@ export async function buildGrabDataContext(client: SupabaseClient, todayStr: str
   const thisMonthSum = summarizeRows(thisMonthRows);
   const lastMonthSum = summarizeRows(lastMonthRows);
 
-  // Best & lowest work days in current month
-  let bestMonthDay: Entry | null = null;
-  let worstMonthDay: Entry | null = null;
-  for (const r of thisMonthSum.workRows) {
-    if (!bestMonthDay || profit(r) > profit(bestMonthDay)) bestMonthDay = r;
-    if (!worstMonthDay || profit(r) < profit(worstMonthDay)) worstMonthDay = r;
-  }
-
   // Day-of-week breakdown across last 60 days
   const dowStats = Array.from({ length: 7 }, (_, idx) => {
     const dayRows = last60Rows.filter((r) => isWorkDay(r) && getThaiDowIndex(r.date) === idx);
@@ -133,7 +160,7 @@ export async function buildGrabDataContext(client: SupabaseClient, todayStr: str
 
   const maint = evaluateMaintenance(latestOdo?.odometer ?? null, botSettings, todayStr);
   const fuelPrice = fuelSettings.manual_price || fuelSettings.last_fetched_price || 39.09;
-  const recent14 = allRows.slice(0, 14).map((r) => {
+  const recent35 = allRows.slice(0, 35).map((r) => {
     const dow = TH_DOWS_S[getThaiDowIndex(r.date)] || '';
     return `• ${r.date} (${dow}): grab=${Number(r.grab) || 0}, tip=${Number(r.tip) || 0}, trips=${tripsCount(r)}, dist=${workDistance(r).toFixed(1)}km, oil=${workOil(r).toFixed(1)}, oil_real=${Number(r.oil_real) || 0}, profit=${profit(r).toFixed(1)}, hrs=${workHours(r)}, withdraw=${Number(r.withdraw) || 0}${r.note ? `, note="${r.note}"` : ''}`;
   });
@@ -152,13 +179,12 @@ export async function buildGrabDataContext(client: SupabaseClient, todayStr: str
     formatSummaryLine(`สัปดาห์นี้ (${curWeek.start}..${curWeek.end})`, thisWeekSum),
     formatSummaryLine(`สัปดาห์ก่อน (${prevWeek.start}..${prevWeek.end})`, lastWeekSum),
     formatSummaryLine(`เดือนนี้ (${curMonth.monthKey})`, thisMonthSum),
+    summarizeMonthHighlights(`เดือนนี้ (${curMonth.monthKey})`, thisMonthSum.workRows),
     formatSummaryLine(`เดือนก่อน (${prevMonth.monthKey})`, lastMonthSum),
-    bestMonthDay
-      ? `เดือนนี้วันกำไรสูงสุด: ${bestMonthDay.date} (${fmt(profit(bestMonthDay))} ฿, ${tripsCount(bestMonthDay)} งาน) | วันกำไรต่ำสุด: ${worstMonthDay ? `${worstMonthDay.date} (${fmt(profit(worstMonthDay))} ฿)` : '-'}`
-      : 'เดือนนี้ยังไม่มีวันวิ่งงาน',
+    summarizeMonthHighlights(`เดือนก่อน (${prevMonth.monthKey})`, lastMonthSum.workRows),
     `สถิติแยกตามวันในสัปดาห์ (60 วันล่าสุด): ${dowStats.map((d) => `${d.name}(${d.days}วัน): เฉลี่ยกำไร ${d.avgProfit.toFixed(0)}฿/วัน, ${d.avgTrips.toFixed(1)}งาน, ${d.avgHourly.toFixed(0)}฿/ชม.`).join(' | ')}`,
-    'รายการ 14 วันล่าสุด:',
-    ...(recent14.length > 0 ? recent14 : ['ไม่มีข้อมูล']),
+    'รายการ 35 วันล่าสุด:',
+    ...(recent35.length > 0 ? recent35 : ['ไม่มีข้อมูล']),
   ].join('\n');
 }
 
@@ -210,28 +236,36 @@ export async function askGrabAiAssistant(
     dataContext,
   ].join('\n');
 
-  const ai = new GoogleGenAI({ apiKey });
-  const attempts: Array<{ model: string; thinkingLevel: 'low' | 'minimal' }> = [
-    { model: PRIMARY_MODEL, thinkingLevel: 'low' },
-    ...(PRIMARY_MODEL !== FALLBACK_MODEL
-      ? [{ model: FALLBACK_MODEL, thinkingLevel: 'minimal' as const }]
-      : []),
-  ];
+  const modelQueue = Array.from(
+    new Set(
+      CONFIGURED_MODEL
+        ? [CONFIGURED_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
+        : [...DEFAULT_MODEL_ORDER]
+    )
+  );
 
+  const ai = new GoogleGenAI({ apiKey });
   let lastError: unknown = null;
 
-  for (const attempt of attempts) {
+  for (const model of modelQueue) {
     try {
-      const interaction = await ai.interactions.create({
-        model: attempt.model,
-        input: question,
-        system_instruction: systemInstruction,
-        store: false,
-        generation_config: {
-          max_output_tokens: 900,
-          thinking_level: attempt.thinkingLevel,
+      // Fail fast on 503/429 without long default SDK backoff so LINE webhook replies well under Vercel timeout
+      const interaction = await ai.interactions.create(
+        {
+          model,
+          input: question,
+          system_instruction: systemInstruction,
+          store: false,
+          generation_config: {
+            max_output_tokens: 900,
+            thinking_level: getThinkingLevelForModel(model),
+          },
         },
-      });
+        {
+          timeout_ms: 8500,
+          retries: { strategy: 'none' },
+        }
+      );
 
       const output = interaction.output_text?.trim();
       if (output) {
@@ -243,7 +277,7 @@ export async function askGrabAiAssistant(
       }
     } catch (err) {
       lastError = err;
-      console.error(`Gemini (${attempt.model}) error:`, err);
+      console.error(`Gemini (${model}) error:`, err);
     }
   }
 
