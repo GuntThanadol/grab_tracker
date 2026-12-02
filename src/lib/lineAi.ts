@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Interactions } from '@google/genai';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { evaluateMaintenance } from '@/lib/lineFlex';
 import { getLatestOdometerServer } from '@/lib/lineBotService';
@@ -27,7 +27,14 @@ const CONFIGURED_MODEL = process.env.GEMINI_MODEL?.trim();
 const DEFAULT_MODEL_ORDER = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'] as const;
 
 function getThinkingLevelForModel(model: string): 'minimal' | 'low' {
-  return model.toLowerCase().includes('lite') ? 'minimal' : 'low';
+  // gemini-3.5-flash-lite supports 'low' (far more accurate math/filtering than 'minimal')
+  // while 3.1-flash-lite uses 'minimal' for speed as last fallback
+  return model.includes('3.1-flash-lite') ? 'minimal' : 'low';
+}
+
+function getThaiDowIndex(dateStr: string): number {
+  const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
 }
 
 function summarizeRows(rows: Entry[]) {
@@ -92,22 +99,22 @@ function summarizeMonthHighlights(label: string, workRows: Entry[]): string {
     `วันกำไรต่ำสุด: ${worstProfitDay!.date} (${fmt(profit(worstProfitDay!))} ฿)`,
   ];
   if (bestHourlyDay) {
-    parts.push(`วันรายได้ต่อชม.สูงสุด: ${bestHourlyDay.date} (${bestHourlyVal.toFixed(0)} ฿/ชม., กำไร ${fmt(profit(bestHourlyDay))} ฿)`);
+    parts.push(`วันรายได้ต่อชม.สูงสุด: ${bestHourlyDay.date} (${bestHourlyVal.toFixed(2)} ฿/ชม., กำไร ${fmt(profit(bestHourlyDay))} ฿)`);
   }
   return parts.join(' | ');
 }
 
-function getThaiDowIndex(dateStr: string): number {
-  const [y, m, d] = dateStr.slice(0, 10).split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+function formatSummaryLine(label: string, s: ReturnType<typeof summarizeRows>): string {
+  return `${label}: วิ่ง ${s.workDays} วัน (หยุด ${s.restDays} วัน) | งาน ${s.totalTrips} งาน | ค่ารอบ ${fmt(s.totalGrab)} ฿ | ทิป ${fmt(s.totalTip)} ฿ | รายรับ ${fmt(s.totalIncome)} ฿ | น้ำมันประมาณ ${fmt(s.totalOil)} ฿ | เติมจริง ${fmt(s.totalOilReal)} ฿ | ระยะ ${s.totalDist.toFixed(1)} กม. | ชม. ${s.totalHours.toFixed(2)} | กำไรสุทธิ ${fmt(s.totalProfit)} ฿ (เฉลี่ย ${fmt(s.avgProfitPerDay)} ฿/วัน, ${s.avgIncomePerHr.toFixed(2)} ฿/ชม., ${s.avgIncomePerKm.toFixed(2)} ฿/กม.) | ถอน ${fmt(s.totalWithdraw)} ฿ | เครดิต ${fmt(s.totalCredit)} ฿`;
 }
 
-function formatSummaryLine(label: string, s: ReturnType<typeof summarizeRows>): string {
-  return `${label}: วิ่ง ${s.workDays} วัน (หยุด ${s.restDays} วัน) | งาน ${s.totalTrips} งาน | ค่ารอบ ${fmt(s.totalGrab)} ฿ | ทิป ${fmt(s.totalTip)} ฿ | รายรับ ${fmt(s.totalIncome)} ฿ | น้ำมันประมาณ ${fmt(s.totalOil)} ฿ | เติมจริง ${fmt(s.totalOilReal)} ฿ | ระยะ ${s.totalDist.toFixed(1)} กม. | ชม. ${s.totalHours.toFixed(1)} | กำไรสุทธิ ${fmt(s.totalProfit)} ฿ (เฉลี่ย ${fmt(s.avgProfitPerDay)} ฿/วัน, ${s.avgIncomePerHr.toFixed(0)} ฿/ชม., ${s.avgIncomePerKm.toFixed(1)} ฿/กม.) | ถอน ${fmt(s.totalWithdraw)} ฿ | เครดิต ${fmt(s.totalCredit)} ฿`;
+function formatExactWorkdayRow(r: Entry): string {
+  const dow = TH_DOWS_S[getThaiDowIndex(r.date)] || '';
+  return `• ${r.date} (${dow}): grab=${(Number(r.grab) || 0).toFixed(2)}, tip=${(Number(r.tip) || 0).toFixed(2)}, trips=${tripsCount(r)}, dist=${workDistance(r).toFixed(1)}km, oil=${workOil(r).toFixed(2)}, oil_real=${(Number(r.oil_real) || 0).toFixed(2)}, profit=${profit(r).toFixed(2)}, hrs=${workHours(r)}, withdraw=${(Number(r.withdraw) || 0).toFixed(2)}${r.note ? `, note="${r.note}"` : ''}`;
 }
 
 /**
- * Builds a compact, PII-free snapshot of the driver's Grab Tracker data from Supabase for Gemini RAG.
+ * Builds a compact, PII-free, 2-decimal-exact snapshot of recent Grab Tracker data for Gemini RAG.
  */
 export async function buildGrabDataContext(client: SupabaseClient, todayStr: string): Promise<string> {
   const since60 = shiftDateStr(todayStr, -60);
@@ -142,7 +149,6 @@ export async function buildGrabDataContext(client: SupabaseClient, todayStr: str
   const thisMonthSum = summarizeRows(thisMonthRows);
   const lastMonthSum = summarizeRows(lastMonthRows);
 
-  // Day-of-week breakdown across last 60 days
   const dowStats = Array.from({ length: 7 }, (_, idx) => {
     const dayRows = last60Rows.filter((r) => isWorkDay(r) && getThaiDowIndex(r.date) === idx);
     const totalP = dayRows.reduce((s, r) => s + profit(r), 0);
@@ -160,32 +166,179 @@ export async function buildGrabDataContext(client: SupabaseClient, todayStr: str
 
   const maint = evaluateMaintenance(latestOdo?.odometer ?? null, botSettings, todayStr);
   const fuelPrice = fuelSettings.manual_price || fuelSettings.last_fetched_price || 39.09;
-  const recent35 = allRows.slice(0, 35).map((r) => {
-    const dow = TH_DOWS_S[getThaiDowIndex(r.date)] || '';
-    return `• ${r.date} (${dow}): grab=${Number(r.grab) || 0}, tip=${Number(r.tip) || 0}, trips=${tripsCount(r)}, dist=${workDistance(r).toFixed(1)}km, oil=${workOil(r).toFixed(1)}, oil_real=${Number(r.oil_real) || 0}, profit=${profit(r).toFixed(1)}, hrs=${workHours(r)}, withdraw=${Number(r.withdraw) || 0}${r.note ? `, note="${r.note}"` : ''}`;
-  });
+  const recentWorkdays = allRows.filter(isWorkDay).slice(0, 20).map(formatExactWorkdayRow);
 
   const todayDow = TH_DOWS[getThaiDowIndex(todayStr)] || '';
   const todayLine = todayRow
-    ? `grab=${Number(todayRow.grab) || 0}฿, tip=${Number(todayRow.tip) || 0}฿, trips=${tripsCount(todayRow)}, dist=${workDistance(todayRow).toFixed(1)}km, oil=${workOil(todayRow).toFixed(1)}฿, profit=${profit(todayRow).toFixed(1)}฿, hrs=${workHours(todayRow)}`
+    ? `grab=${(Number(todayRow.grab) || 0).toFixed(2)}฿, tip=${(Number(todayRow.tip) || 0).toFixed(2)}฿, trips=${tripsCount(todayRow)}, dist=${workDistance(todayRow).toFixed(1)}km, oil=${workOil(todayRow).toFixed(2)}฿, profit=${profit(todayRow).toFixed(2)}฿, hrs=${workHours(todayRow)}`
     : 'ยังไม่มีข้อมูลบันทึกวันนี้';
 
   return [
     `[ข้อมูลจริงจากระบบ Grab Tracker ณ วันที่ ${todayStr} (วัน${todayDow})]`,
-    `รถ & น้ำมัน: ปั๊ม=${fuelSettings.brand.toUpperCase()} (${fuelSettings.fuel_type}) ราคา ${fuelPrice} ฿/ล. | อัตราสิ้นเปลือง ${fuelSettings.rate_km_per_l} กม./ล.`,
-    `เป้าหมาย: กำไร/วัน ${botSettings.daily_goal} ฿ | งาน/สัปดาห์ ${botSettings.weekly_trips_goal} งาน | กำไร/เดือน ${botSettings.monthly_goal} ฿`,
+    `รถ & น้ำมัน: ปั๊ม=${fuelSettings.brand.toUpperCase()} (${fuelSettings.fuel_type}) ราคา ${fuelPrice.toFixed(2)} ฿/ล. | อัตราสิ้นเปลือง ${fuelSettings.rate_km_per_l} กม./ล.`,
+    `เป้าหมาย: กำไร/วัน ${botSettings.daily_goal.toFixed(2)} ฿ | งาน/สัปดาห์ ${botSettings.weekly_trips_goal} งาน | กำไร/เดือน ${botSettings.monthly_goal.toFixed(2)} ฿`,
     `ไมล์ล่าสุด & บำรุงรักษา: ${latestOdo ? `${latestOdo.odometer} กม. (${latestOdo.date})` : 'ไม่มีข้อมูลไมล์'} | ${maint.messages.length > 0 ? maint.messages.join(', ') : 'สถานะปกติ'} (น้ำมันเครื่องเหลือ ${maint.engineRemainingKm ?? '-'} กม., เฟืองท้ายเหลือ ${maint.gearRemainingKm ?? '-'} กม., พ.ร.บ.เหลือ ${maint.taxDaysLeft ?? '-'} วัน)`,
     `วันนี้ (${todayStr}): ${todayLine}`,
     formatSummaryLine(`สัปดาห์นี้ (${curWeek.start}..${curWeek.end})`, thisWeekSum),
     formatSummaryLine(`สัปดาห์ก่อน (${prevWeek.start}..${prevWeek.end})`, lastWeekSum),
-    formatSummaryLine(`เดือนนี้ (${curMonth.monthKey})`, thisMonthSum),
+    formatSummaryLine(`เดือนนี้ (${curMonth.monthKey}: ${curMonth.start}..${curMonth.end})`, thisMonthSum),
     summarizeMonthHighlights(`เดือนนี้ (${curMonth.monthKey})`, thisMonthSum.workRows),
-    formatSummaryLine(`เดือนก่อน (${prevMonth.monthKey})`, lastMonthSum),
+    formatSummaryLine(`เดือนก่อน (${prevMonth.monthKey}: ${prevMonth.start}..${prevMonth.end})`, lastMonthSum),
     summarizeMonthHighlights(`เดือนก่อน (${prevMonth.monthKey})`, lastMonthSum.workRows),
-    `สถิติแยกตามวันในสัปดาห์ (60 วันล่าสุด): ${dowStats.map((d) => `${d.name}(${d.days}วัน): เฉลี่ยกำไร ${d.avgProfit.toFixed(0)}฿/วัน, ${d.avgTrips.toFixed(1)}งาน, ${d.avgHourly.toFixed(0)}฿/ชม.`).join(' | ')}`,
-    'รายการ 35 วันล่าสุด:',
-    ...(recent35.length > 0 ? recent35 : ['ไม่มีข้อมูล']),
+    `สถิติแยกตามวันในสัปดาห์ (60 วันล่าสุด): ${dowStats.map((d) => `${d.name}(${d.days}วัน): เฉลี่ยกำไร ${d.avgProfit.toFixed(2)}฿/วัน, ${d.avgTrips.toFixed(1)}งาน, ${d.avgHourly.toFixed(2)}฿/ชม.`).join(' | ')}`,
+    'วันวิ่งงานล่าสุด 20 วัน (ตัดวันหยุดออกแล้ว):',
+    ...(recentWorkdays.length > 0 ? recentWorkdays : ['ไม่มีข้อมูล']),
   ].join('\n');
+}
+
+interface QueryGrabEntriesArgs {
+  start_date?: string;
+  end_date?: string;
+  workdays_only?: boolean;
+  profit_lt?: number;
+  profit_lte?: number;
+  profit_gt?: number;
+  profit_gte?: number;
+  trips_lt?: number;
+  trips_gte?: number;
+  weekday?: number;
+  note_contains?: string;
+  sort_by?: 'date_asc' | 'date_desc' | 'profit_desc' | 'profit_asc' | 'hourly_desc' | 'trips_desc';
+  limit?: number;
+}
+
+const QUERY_GRAB_ENTRIES_TOOL: Interactions.Tool = {
+  type: 'function',
+  name: 'query_grab_entries',
+  description:
+    'Deterministic SQL/TypeScript query over ALL Grab Tracker daily records in Supabase (any date range, any historical month). Always use this tool when counting days, filtering by profit/trips thresholds (e.g. profit_lt: 300), finding top/bottom days, searching notes, or querying dates older than the summary snapshot.',
+  parameters: {
+    type: 'object',
+    properties: {
+      start_date: {
+        type: 'string',
+        description: 'Inclusive start date in YYYY-MM-DD (e.g. 2026-11-01).',
+      },
+      end_date: {
+        type: 'string',
+        description: 'Inclusive end date in YYYY-MM-DD (e.g. 2026-11-30).',
+      },
+      workdays_only: {
+        type: 'boolean',
+        description: 'If true (default), includes only actual working days and excludes rest/odometer-only days.',
+      },
+      profit_lt: { type: 'number', description: 'Filter days where net profit is strictly less than (<) this THB value.' },
+      profit_lte: { type: 'number', description: 'Filter days where net profit is <= this THB value.' },
+      profit_gt: { type: 'number', description: 'Filter days where net profit is strictly greater than (>) this THB value.' },
+      profit_gte: { type: 'number', description: 'Filter days where net profit is >= this THB value.' },
+      trips_lt: { type: 'number', description: 'Filter days where trips count < this value.' },
+      trips_gte: { type: 'number', description: 'Filter days where trips count >= this value.' },
+      weekday: { type: 'number', description: 'Day of week filter: 0=Sunday, 1=Monday, ..., 6=Saturday.' },
+      note_contains: { type: 'string', description: 'Case-insensitive substring match against note.' },
+      sort_by: {
+        type: 'string',
+        enum: ['date_asc', 'date_desc', 'profit_desc', 'profit_asc', 'hourly_desc', 'trips_desc'],
+        description: 'Sort order for returned rows (defaults to date_asc).',
+      },
+      limit: { type: 'number', description: 'Maximum detailed rows to return (default 35, max 60).' },
+    },
+  },
+};
+
+/**
+ * Executes deterministic filtering, sorting, and exact 2-decimal aggregation against Supabase `entries`.
+ */
+async function executeQueryGrabEntries(client: SupabaseClient, args: QueryGrabEntriesArgs): Promise<string> {
+  let query = client.from('entries').select('*').order('date', { ascending: true });
+  if (args.start_date) query = query.gte('date', args.start_date);
+  if (args.end_date) query = query.lte('date', args.end_date);
+
+  const { data, error } = await query;
+  if (error) {
+    return JSON.stringify({ error: error.message });
+  }
+
+  const rangeRows = (data || []) as Entry[];
+  const totalWorkdaysInRange = rangeRows.filter(isWorkDay).length;
+  const totalRestDaysInRange = rangeRows.length - totalWorkdaysInRange;
+  const workdaysOnly = args.workdays_only !== false;
+
+  let filtered = rangeRows.filter((r) => {
+    if (workdaysOnly && !isWorkDay(r)) return false;
+    const p = profit(r);
+    const tr = tripsCount(r);
+    if (typeof args.profit_lt === 'number' && !(p < args.profit_lt)) return false;
+    if (typeof args.profit_lte === 'number' && !(p <= args.profit_lte)) return false;
+    if (typeof args.profit_gt === 'number' && !(p > args.profit_gt)) return false;
+    if (typeof args.profit_gte === 'number' && !(p >= args.profit_gte)) return false;
+    if (typeof args.trips_lt === 'number' && !(tr < args.trips_lt)) return false;
+    if (typeof args.trips_gte === 'number' && !(tr >= args.trips_gte)) return false;
+    if (typeof args.weekday === 'number' && getThaiDowIndex(r.date) !== args.weekday) return false;
+    if (args.note_contains && !(r.note || '').toLowerCase().includes(args.note_contains.toLowerCase())) {
+      return false;
+    }
+    return true;
+  });
+
+  const sortBy = args.sort_by || 'date_asc';
+  filtered = [...filtered].sort((a, b) => {
+    if (sortBy === 'date_desc') return b.date.localeCompare(a.date);
+    if (sortBy === 'profit_desc') return profit(b) - profit(a);
+    if (sortBy === 'profit_asc') return profit(a) - profit(b);
+    if (sortBy === 'trips_desc') return tripsCount(b) - tripsCount(a);
+    if (sortBy === 'hourly_desc') {
+      const ha = workHours(a) > 0 ? income(a) / workHours(a) : 0;
+      const hb = workHours(b) > 0 ? income(b) / workHours(b) : 0;
+      return hb - ha;
+    }
+    return a.date.localeCompare(b.date);
+  });
+
+  const sum = summarizeRows(filtered);
+  const maxRows = Math.min(60, Math.max(1, Number(args.limit) || 35));
+
+  const rowsPayload = filtered.slice(0, maxRows).map((r) => {
+    const hrs = workHours(r);
+    const inc = income(r);
+    return {
+      date: r.date,
+      weekday: TH_DOWS[getThaiDowIndex(r.date)] || '',
+      grab: Number((Number(r.grab) || 0).toFixed(2)),
+      tip: Number((Number(r.tip) || 0).toFixed(2)),
+      income: Number(inc.toFixed(2)),
+      oil: Number(workOil(r).toFixed(2)),
+      oil_real: Number((Number(r.oil_real) || 0).toFixed(2)),
+      profit: Number(profit(r).toFixed(2)),
+      trips: tripsCount(r),
+      distance_km: Number(workDistance(r).toFixed(1)),
+      hours: hrs,
+      income_per_hour: hrs > 0 ? Number((inc / hrs).toFixed(2)) : 0,
+      withdraw: Number((Number(r.withdraw) || 0).toFixed(2)),
+      note: r.note || '',
+    };
+  });
+
+  return JSON.stringify({
+    range_total_records: rangeRows.length,
+    total_workdays_in_range: totalWorkdaysInRange,
+    total_rest_days_in_range: totalRestDaysInRange,
+    matched_count: filtered.length,
+    summary: {
+      total_grab: sum.totalGrab.toFixed(2),
+      total_tip: sum.totalTip.toFixed(2),
+      total_income: sum.totalIncome.toFixed(2),
+      total_oil: sum.totalOil.toFixed(2),
+      total_oil_real: sum.totalOilReal.toFixed(2),
+      total_profit: sum.totalProfit.toFixed(2),
+      total_trips: sum.totalTrips,
+      total_distance_km: sum.totalDist.toFixed(1),
+      total_hours: sum.totalHours.toFixed(2),
+      total_withdraw: sum.totalWithdraw.toFixed(2),
+      avg_profit_per_matched_day: (filtered.length > 0 ? sum.totalProfit / filtered.length : 0).toFixed(2),
+    },
+    rows: rowsPayload,
+    truncated: filtered.length > maxRows,
+  });
 }
 
 function cleanTextForLine(raw: string): string {
@@ -204,8 +357,80 @@ function isQuotaOrRateLimitError(err: unknown): boolean {
   return /429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(msg);
 }
 
+async function runModelWithTools(
+  ai: GoogleGenAI,
+  client: SupabaseClient,
+  model: string,
+  question: string,
+  systemInstruction: string
+): Promise<string | null> {
+  const history: Interactions.Step[] = [
+    {
+      type: 'user_input',
+      content: [{ type: 'text', text: question }],
+    },
+  ];
+
+  const generationConfig: Interactions.GenerationConfig = {
+    max_output_tokens: 1000,
+    thinking_level: getThinkingLevelForModel(model),
+  };
+  const requestOptions = {
+    timeout_ms: 9000,
+    retries: { strategy: 'none' as const },
+  };
+
+  for (let round = 0; round < 3; round++) {
+    const response = await ai.interactions.create(
+      {
+        model,
+        input: history,
+        system_instruction: systemInstruction,
+        tools: [QUERY_GRAB_ENTRIES_TOOL],
+        store: false,
+        generation_config: generationConfig,
+      },
+      requestOptions
+    );
+
+    const steps = response.steps || [];
+    const functionCalls = steps.filter(
+      (s): s is Interactions.FunctionCallStep => s.type === 'function_call'
+    );
+
+    if (functionCalls.length === 0) {
+      const text = response.output_text?.trim();
+      return text || null;
+    }
+
+    history.push(...steps);
+
+    const results = await Promise.all(
+      functionCalls.map(async (call) => {
+        const resultStr =
+          call.name === 'query_grab_entries'
+            ? await executeQueryGrabEntries(client, (call.arguments || {}) as QueryGrabEntriesArgs)
+            : JSON.stringify({ error: `Unknown tool ${call.name}` });
+        return { call, resultStr };
+      })
+    );
+
+    for (const { call, resultStr } of results) {
+      history.push({
+        type: 'function_result',
+        name: call.name!,
+        call_id: call.id!,
+        result: resultStr,
+      });
+    }
+  }
+
+  return null;
+}
+
 /**
- * Answers free-form driver or general questions via Gemini Interactions API (Free Tier) grounded with Supabase data.
+ * Answers free-form driver or general questions via Gemini Interactions API (Free Tier)
+ * grounded with live Supabase data and deterministic `query_grab_entries` tool calling.
  */
 export async function askGrabAiAssistant(
   client: SupabaseClient,
@@ -227,11 +452,12 @@ export async function askGrabAiAssistant(
 
   const systemInstruction = [
     'คุณคือ "ผู้ช่วยอัจฉริยะ Grab Smart Tracker" ประจำแชท LINE ของไรเดอร์',
-    'กติกาการตอบ:',
-    '1. ตอบเป็นภาษาไทยที่สุภาพ เป็นกันเอง กระชับ อ่านง่ายบนหน้าจอมือถือ LINE (ใช้หัวข้อสั้นๆ, bullet "•", และอีโมจิช่วยให้อ่านง่าย ห้ามใช้ตาราง Markdown และหลีกเลี่ยงเครื่องหมาย ** หรือ ```)',
-    '2. ถ้าผู้ใช้ถามเกี่ยวกับรายได้ กำไร ค่ารอบ ทิป จำนวนงาน ค่าน้ำมัน ระยะทาง ชั่วโมงวิ่ง เป้าหมาย หรือการเช็คระยะรถ ให้คำนวณและอ้างอิงจาก [ข้อมูลจริงจากระบบ Grab Tracker] ด้านล่างนี้เท่านั้น ห้ามเดาหรือเมคตัวเลขเอง ถ้าไม่มีข้อมูลในระบบให้บอกตรงๆ',
-    '3. ถ้าผู้ใช้ถามคำถามทั่วไป (เช่น การดูแลรักษามอเตอร์ไซค์ Wave 125i, การวางแผนการเงิน, เทคนิคขับ Grab, หรือเรื่องอื่นๆ) ให้ตอบอย่างมีประโยชน์ กระชับ และเป็นมิตร',
-    '4. ถ้าดูเหมือนผู้ใช้ตั้งใจจะพิมพ์บันทึกยอดแต่พิมพ์ไม่ครบ ให้แนะนำตัวอย่างสั้นๆ เช่น: "450 ทิป 30 งาน 11 ไมล์ 15420 3.5ชม"',
+    'กติกาสำคัญ (ต้องปฏิบัติตามอย่างเคร่งครัด):',
+    '1. ตอบเป็นภาษาไทยที่สุภาพ เป็นกันเอง กระชับ อ่านง่ายบนหน้าจอมือถือ LINE ใช้เฉพาะอีโมจิ Unicode จริง (เช่น 🛵 📊 😊) ห้ามพิมพ์ shortcode แบบ :motor_scooter: หรือ :blush: เด็ดขาด และห้ามใช้ตาราง Markdown หรือ ** หรือ ```',
+    '2. เมื่อผู้ใช้ถามคำถามที่ต้องนับจำนวนวัน, กรองตามเงื่อนไขตัวเลข (เช่น "กำไรไม่ถึง 300" -> profit_lt: 300), เปรียบเทียบรายเดือน/สัปดาห์, หาวันดีสุด/แย่สุด, ค้นหาหมายเหตุ, หรือถามข้อมูลย้อนหลัง ต้องเรียกใช้เครื่องมือ query_grab_entries เสมอ เพื่อเอาตัวเลขและจำนวนที่คำนวณตรงจากฐานข้อมูลมาตอบ',
+    '3. คัดลอกจำนวน matched_count และตัวเลขทศนิยม 2 ตำแหน่ง (เช่น 263.37 ฿, 193.62 ฿, 238.99 ฿) จากผลลัพธ์ของเครื่องมือหรือข้อมูลด้านล่างอย่างแม่นยำ ห้ามปัดเศษผิด ห้ามเดา ห้ามใส่วันที่ไม่ตรงเงื่อนไข และห้ามตอบขัดแย้งกันเอง',
+    '4. ถ้าเป็นคำถามทั่วไปที่ไม่เกี่ยวกับสถิติ Grab (เช่น ดูแลรักษามอเตอร์ไซค์ Wave 125i, แปลภาษา, ความรู้ทั่วไป) ให้ตอบได้เลยโดยไม่ต้องเรียกเครื่องมือ',
+    '5. ถ้าดูเหมือนผู้ใช้ตั้งใจจะพิมพ์บันทึกยอดแต่พิมพ์ไม่ครบ ให้แนะนำตัวอย่างสั้นๆ เช่น: "450 ทิป 30 งาน 11 ไมล์ 15420 3.5ชม"',
     '',
     dataContext,
   ].join('\n');
@@ -249,25 +475,7 @@ export async function askGrabAiAssistant(
 
   for (const model of modelQueue) {
     try {
-      // Fail fast on 503/429 without long default SDK backoff so LINE webhook replies well under Vercel timeout
-      const interaction = await ai.interactions.create(
-        {
-          model,
-          input: question,
-          system_instruction: systemInstruction,
-          store: false,
-          generation_config: {
-            max_output_tokens: 900,
-            thinking_level: getThinkingLevelForModel(model),
-          },
-        },
-        {
-          timeout_ms: 8500,
-          retries: { strategy: 'none' },
-        }
-      );
-
-      const output = interaction.output_text?.trim();
+      const output = await runModelWithTools(ai, client, model, question, systemInstruction);
       if (output) {
         return {
           ok: true,
