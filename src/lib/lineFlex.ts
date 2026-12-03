@@ -1162,7 +1162,7 @@ export function generateEntryPreviewFlex(
                   {
                     type: 'text',
                     text: `${draft.odometer!.toLocaleString('th-TH')} กม.`,
-                    size: '2xl',
+                    size: 'xxl',
                     color: '#2563eb',
                     weight: 'bold',
                     align: 'center',
@@ -1191,7 +1191,7 @@ export function generateEntryPreviewFlex(
                   {
                     type: 'text',
                     text: `${netProfit >= 0 ? '+' : ''}${fmt(netProfit)} ฿`,
-                    size: '2xl',
+                    size: 'xxl',
                     color: netProfit >= 0 ? '#00b14f' : '#ef4444',
                     weight: 'bold',
                     align: 'center',

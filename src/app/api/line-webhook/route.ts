@@ -528,7 +528,20 @@ export async function POST(req: NextRequest) {
             prepared.isExistingDate,
             prepared.confirmData
           );
-          await replyLineMessages(replyToken, [previewCard], accessToken);
+          const replyRes = await replyLineMessages(replyToken, [previewCard], accessToken);
+          if (!replyRes.ok) {
+            console.error('Entry preview reply failed:', replyRes.status, replyRes.error);
+            await replyLineMessages(
+              replyToken,
+              [
+                {
+                  type: 'text',
+                  text: `⚠️ แสดงการ์ดพรีวิวไม่สำเร็จ (${replyRes.error || replyRes.status}) กรุณาลองใหม่อีกครั้งหรือบันทึกผ่านหน้าเว็บครับ`,
+                },
+              ],
+              accessToken
+            );
+          }
           continue;
         }
 

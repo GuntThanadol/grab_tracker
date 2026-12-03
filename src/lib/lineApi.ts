@@ -98,6 +98,7 @@ export async function replyLineMessages(
 
   if (!res.ok) {
     const details = await res.json().catch(() => ({}));
+    console.error('LINE Reply API Error:', res.status, JSON.stringify(details));
     return {
       ok: false,
       status: res.status,

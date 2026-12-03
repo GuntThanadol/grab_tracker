@@ -201,7 +201,15 @@ export async function prepareEntryDraft(client: SupabaseClient, rawDraft: Parsed
 }
 
 export async function commitEntryDraft(client: SupabaseClient, draft: ParsedEntryDraft) {
-  const id = Date.now() + Math.random().toString(36).slice(2, 6);
+  const { data: existing } = await client
+    .from('entries')
+    .select('id')
+    .eq('date', draft.date)
+    .maybeSingle();
+
+  const id = existing?.id
+    ? String(existing.id)
+    : Date.now() + Math.random().toString(36).slice(2, 6);
   const candidate: Entry = {
     id,
     date: draft.date,
