@@ -18,6 +18,7 @@ export const QUICK_REPLY_ITEMS: LineQuickReplyItem[] = [
   { type: 'action', action: { type: 'message', label: '⏮️ เมื่อวาน', text: 'เมื่อวาน' } },
   { type: 'action', action: { type: 'message', label: '📅 สัปดาห์นี้', text: 'สัปดาห์นี้' } },
   { type: 'action', action: { type: 'message', label: '🗓️ เดือนนี้', text: 'เดือนนี้' } },
+  { type: 'action', action: { type: 'message', label: '📝 แบบฟอร์ม', text: 'แบบฟอร์ม' } },
   { type: 'action', action: { type: 'message', label: '⛽ ราคาน้ำมัน', text: 'ราคาน้ำมัน' } },
   { type: 'action', action: { type: 'message', label: '🔧 เช็คระยะรถ', text: 'เช็คระยะ' } },
   { type: 'action', action: { type: 'message', label: '❓ วิธีใช้บอท', text: 'ช่วยเหลือ' } },

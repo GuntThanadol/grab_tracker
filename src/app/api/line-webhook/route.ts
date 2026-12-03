@@ -21,7 +21,6 @@ import {
 import { getLiveFuelPrices } from '@/lib/oilPrice';
 import {
   fetchBotSettingsServer,
-  fetchFuelSettingsServer,
   getSupabaseAdmin,
   upsertBotSettingsServer,
   upsertEntryServer,
@@ -163,7 +162,7 @@ export async function POST(req: NextRequest) {
           continue;
         }
 
-        if (action === 'add_tip' || action === 'add_oil_real') {
+        if (action === 'add_tip' || action === 'add_oil_real' || action === 'add_credit') {
           const targetDate = params.get('d') || todayStr;
           const delta = parseFloat(params.get('v') || '0');
           if (delta > 0) {
@@ -190,6 +189,10 @@ export async function POST(req: NextRequest) {
                 action === 'add_oil_real'
                   ? Number(((Number(cur.oil_real) || 0) + delta).toFixed(2))
                   : Number(cur.oil_real) || 0,
+              credit:
+                action === 'add_credit'
+                  ? Number(((Number(cur.credit) || 0) + delta).toFixed(2))
+                  : Number(cur.credit) || 0,
             };
 
             const res = await upsertEntryServer(adminDb, updated);
@@ -199,18 +202,15 @@ export async function POST(req: NextRequest) {
             }
 
             const card = await buildDailyReportMessage(adminDb, res.entry, appUrl);
+            const actionText =
+              action === 'add_tip'
+                ? `🎁 บวกทิปเพิ่ม +${fmt(delta)} ฿ ให้วันที่ ${fmtDateSlash(targetDate)} แล้ว`
+                : action === 'add_oil_real'
+                ? `⛽ บันทึกเติมน้ำมันจริง +${fmt(delta)} ฿ ให้วันที่ ${fmtDateSlash(targetDate)} แล้ว`
+                : `💳 บันทึกเติมเครดิต Grab +${fmt(delta)} ฿ ให้วันที่ ${fmtDateSlash(targetDate)} แล้ว`;
             await replyLineMessages(
               replyToken,
-              [
-                {
-                  type: 'text',
-                  text:
-                    action === 'add_tip'
-                      ? `🎁 บวกทิปเพิ่ม +${fmt(delta)} ฿ ให้วันที่ ${fmtDateSlash(targetDate)} แล้ว`
-                      : `⛽ บันทึกเติมน้ำมันจริง +${fmt(delta)} ฿ ให้วันที่ ${fmtDateSlash(targetDate)} แล้ว`,
-                },
-                card,
-              ],
+              [{ type: 'text', text: actionText }, card],
               accessToken
             );
             continue;
@@ -273,6 +273,41 @@ export async function POST(req: NextRequest) {
           continue;
         }
 
+        if (cmd.kind === 'show_template') {
+          const latestOdo = await getLatestOdometerServer(adminDb);
+          const odoHint = latestOdo ? String(latestOdo.odometer) : '0';
+          const guideMsg = {
+            type: 'text',
+            text:
+              '⚡ วิธีบันทึกแบบไวสุด (พิมพ์แค่ตัวเลขคั่นด้วย / ไม่ต้องพิมพ์ภาษาไทย):\n' +
+              '• ค่ารอบ/ทิป/งาน/ไมล์/ชม.\n' +
+              '  ตัวอย่าง: 371.9/14/11/' + odoHint + '/3.5\n' +
+              '  หรือครบทุกช่อง: ค่ารอบ/ทิป/งาน/ไมล์/ชม/ถอน/เครดิต/เติมจริง\n\n' +
+              '⚡ หรือพิมพ์เพิ่มแยกทีละรายการได้เลย:\n' +
+              '• เติมเครดิต 200\n' +
+              '• เติมน้ำมัน 120\n' +
+              '• +ทิป 20\n' +
+              '• ถอน 350\n\n' +
+              '📋 หรือกดค้างคัดลอกแบบฟอร์มด้านล่างไปแก้ตัวเลขแล้วส่งกลับได้เลยครับ 👇',
+          };
+          const templateMsg = {
+            type: 'text',
+            text:
+              'บันทึก\n' +
+              'ค่ารอบ 0\n' +
+              'ทิป 0\n' +
+              'งาน 0\n' +
+              `ไมล์ ${odoHint}\n` +
+              'ชม 3\n' +
+              'ถอน 0\n' +
+              'เครดิต 0\n' +
+              'เติมจริง 0\n' +
+              'โน้ต ',
+          };
+          await replyLineMessages(replyToken, [guideMsg, templateMsg], accessToken);
+          continue;
+        }
+
         if (cmd.kind === 'query_day') {
           const { data: row } = await adminDb
             .from('entries')
@@ -312,17 +347,16 @@ export async function POST(req: NextRequest) {
         }
 
         if (cmd.kind === 'query_oil') {
-          const fuelSettings = await fetchFuelSettingsServer(adminDb);
-          const oilData = await getLiveFuelPrices(fuelSettings.brand || 'bcp');
+          const oilData = await getLiveFuelPrices('bcp');
           if (!oilData) {
             await replyLineMessages(
               replyToken,
-              [{ type: 'text', text: '⚠️ ไม่สามารถดึงราคาน้ำมันล่าสุดจากบางจาก/ปตท. ได้ในขณะนี้ครับ' }],
+              [{ type: 'text', text: '⚠️ ไม่สามารถดึงราคาน้ำมันสดจากบางจาก/ปตท. ได้ในขณะนี้ครับ' }],
               accessToken
             );
             continue;
           }
-          await replyLineMessages(replyToken, [generateFuelPriceFlex(oilData, fuelSettings)], accessToken);
+          await replyLineMessages(replyToken, [generateFuelPriceFlex(oilData)], accessToken);
           continue;
         }
 
@@ -397,21 +431,24 @@ export async function POST(req: NextRequest) {
             .eq('date', cmd.date)
             .maybeSingle();
 
-          if (!existing) {
-            await replyLineMessages(
-              replyToken,
-              [
-                {
-                  type: 'text',
-                  text: `ℹ️ วันนี้ (${fmtDateSlash(cmd.date)}) ยังไม่มีรายการวิ่งงานครับ กรุณาพิมพ์บันทึกงานก่อน เช่น "420 ทิป ${cmd.field === 'tip' ? cmd.amount : 0} งาน 10"`,
-                },
-              ],
-              accessToken
-            );
-            continue;
-          }
+          const cur: Entry = existing
+            ? (existing as Entry)
+            : {
+                id: Date.now() + Math.random().toString(36).slice(2, 6),
+                date: cmd.date,
+                grab: 0,
+                tip: 0,
+                trips: null,
+                odometer: null,
+                distance: null,
+                oil: 0,
+                oil_real: 0,
+                credit: 0,
+                withdraw: 0,
+                hours: null,
+                note: '',
+              };
 
-          const cur = existing as Entry;
           const updated: Entry = {
             ...cur,
             tip: cmd.field === 'tip' ? Number(((Number(cur.tip) || 0) + cmd.amount).toFixed(2)) : Number(cur.tip) || 0,
@@ -419,6 +456,14 @@ export async function POST(req: NextRequest) {
               cmd.field === 'oil_real'
                 ? Number(((Number(cur.oil_real) || 0) + cmd.amount).toFixed(2))
                 : Number(cur.oil_real) || 0,
+            credit:
+              cmd.field === 'credit'
+                ? Number(((Number(cur.credit) || 0) + cmd.amount).toFixed(2))
+                : Number(cur.credit) || 0,
+            withdraw:
+              cmd.field === 'withdraw'
+                ? Number(((Number(cur.withdraw) || 0) + cmd.amount).toFixed(2))
+                : Number(cur.withdraw) || 0,
           };
 
           const res = await upsertEntryServer(adminDb, updated);
@@ -428,18 +473,18 @@ export async function POST(req: NextRequest) {
           }
 
           const card = await buildDailyReportMessage(adminDb, res.entry, appUrl);
+          const confirmMsg =
+            cmd.field === 'tip'
+              ? `🎁 เพิ่มทิป +${fmt(cmd.amount)} ฿ (รวมทิป ${fmt(res.entry.tip)} ฿)`
+              : cmd.field === 'oil_real'
+              ? `⛽ เพิ่มเติมน้ำมันจริง +${fmt(cmd.amount)} ฿ (รวม ${fmt(res.entry.oil_real)} ฿)`
+              : cmd.field === 'credit'
+              ? `💳 บันทึกเติมเครดิต Grab +${fmt(cmd.amount)} ฿ (รวม ${fmt(res.entry.credit)} ฿)`
+              : `🏦 บันทึกถอนเข้าบัญชี +${fmt(cmd.amount)} ฿ (รวม ${fmt(res.entry.withdraw)} ฿)`;
+
           await replyLineMessages(
             replyToken,
-            [
-              {
-                type: 'text',
-                text:
-                  cmd.field === 'tip'
-                    ? `🎁 เพิ่มทิป +${fmt(cmd.amount)} ฿ (รวมทิป ${fmt(res.entry.tip)} ฿)`
-                    : `⛽ เพิ่มเติมน้ำมันจริง +${fmt(cmd.amount)} ฿ (รวม ${fmt(res.entry.oil_real)} ฿)`,
-              },
-              card,
-            ],
+            [{ type: 'text', text: confirmMsg }, card],
             accessToken
           );
           continue;

@@ -2,6 +2,7 @@ import { GoogleGenAI, Interactions } from '@google/genai';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { evaluateMaintenance } from '@/lib/lineFlex';
 import { getLatestOdometerServer } from '@/lib/lineBotService';
+import { getLiveFuelPrices } from '@/lib/oilPrice';
 import {
   fetchBotSettingsServer,
   fetchFuelSettingsServer,
@@ -124,7 +125,7 @@ export async function buildGrabDataContext(client: SupabaseClient, todayStr: str
   const prevMonth = getMonthRange(todayStr, -1);
   const earliestDate = prevMonth.start < since60 ? prevMonth.start : since60;
 
-  const [entriesRes, { settings: botSettings }, fuelSettings, latestOdo] = await Promise.all([
+  const [entriesRes, { settings: botSettings }, fuelSettings, latestOdo, liveOil] = await Promise.all([
     client
       .from('entries')
       .select('*')
@@ -134,6 +135,7 @@ export async function buildGrabDataContext(client: SupabaseClient, todayStr: str
     fetchBotSettingsServer(client),
     fetchFuelSettingsServer(client),
     getLatestOdometerServer(client),
+    getLiveFuelPrices('bcp'),
   ]);
 
   const allRows = (entriesRes.data || []) as Entry[];
@@ -165,7 +167,10 @@ export async function buildGrabDataContext(client: SupabaseClient, todayStr: str
   });
 
   const maint = evaluateMaintenance(latestOdo?.odometer ?? null, botSettings, todayStr);
-  const fuelPrice = fuelSettings.manual_price || fuelSettings.last_fetched_price || 39.09;
+  const trackerFuelPrice = fuelSettings.manual_price || fuelSettings.last_fetched_price || 39.09;
+  const liveOilSummary = liveOil
+    ? `ราคาน้ำมันหน้าปั๊มสดวันนี้ (${liveOil.brand.toUpperCase()} วันที่ ${liveOil.date}): แก๊สโซฮอล์ 95=${liveOil.prices.gasohol_95?.toFixed(2) ?? '-'}฿, 91=${liveOil.prices.gasohol_91?.toFixed(2) ?? '-'}฿, E20=${liveOil.prices.gasohol_e20?.toFixed(2) ?? '-'}฿, E85=${liveOil.prices.gasohol_e85?.toFixed(2) ?? '-'}฿, ดีเซล=${liveOil.prices.diesel?.toFixed(2) ?? '-'}฿ (ใช้ตอบเมื่อผู้ใช้ถามราคาน้ำมันวันนี้ โดยไม่ต้องอ้างอิง Grab Tracker)`
+    : 'ราคาน้ำมันหน้าปั๊มสด: ดึงข้อมูลไม่สำเร็จชั่วคราว';
   const recentWorkdays = allRows.filter(isWorkDay).slice(0, 20).map(formatExactWorkdayRow);
 
   const todayDow = TH_DOWS[getThaiDowIndex(todayStr)] || '';
@@ -175,7 +180,8 @@ export async function buildGrabDataContext(client: SupabaseClient, todayStr: str
 
   return [
     `[ข้อมูลจริงจากระบบ Grab Tracker ณ วันที่ ${todayStr} (วัน${todayDow})]`,
-    `รถ & น้ำมัน: ปั๊ม=${fuelSettings.brand.toUpperCase()} (${fuelSettings.fuel_type}) ราคา ${fuelPrice.toFixed(2)} ฿/ล. | อัตราสิ้นเปลือง ${fuelSettings.rate_km_per_l} กม./ล.`,
+    liveOilSummary,
+    `ตั้งค่าคำนวณค่าน้ำมันใน Grab Tracker: ปั๊ม=${fuelSettings.brand.toUpperCase()} (${fuelSettings.fuel_type}) ราคาที่ใช้คำนวณ=${trackerFuelPrice.toFixed(2)} ฿/ล. | อัตราสิ้นเปลือง ${fuelSettings.rate_km_per_l} กม./ล.`,
     `เป้าหมาย: กำไร/วัน ${botSettings.daily_goal.toFixed(2)} ฿ | งาน/สัปดาห์ ${botSettings.weekly_trips_goal} งาน | กำไร/เดือน ${botSettings.monthly_goal.toFixed(2)} ฿`,
     `ไมล์ล่าสุด & บำรุงรักษา: ${latestOdo ? `${latestOdo.odometer} กม. (${latestOdo.date})` : 'ไม่มีข้อมูลไมล์'} | ${maint.messages.length > 0 ? maint.messages.join(', ') : 'สถานะปกติ'} (น้ำมันเครื่องเหลือ ${maint.engineRemainingKm ?? '-'} กม., เฟืองท้ายเหลือ ${maint.gearRemainingKm ?? '-'} กม., พ.ร.บ.เหลือ ${maint.taxDaysLeft ?? '-'} วัน)`,
     `วันนี้ (${todayStr}): ${todayLine}`,

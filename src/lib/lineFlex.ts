@@ -608,7 +608,7 @@ export function generateGrabFlexMessage(
           type: 'button',
           action: {
             type: 'postback',
-            label: '+ทิป 20฿',
+            label: '+ทิป 20',
             data: `a=add_tip&d=${entry.date}&v=20`,
             displayText: '+ทิป 20 บาท',
           },
@@ -620,9 +620,21 @@ export function generateGrabFlexMessage(
           type: 'button',
           action: {
             type: 'postback',
-            label: '⛽ +เติม 100฿',
+            label: '⛽ +100',
             data: `a=add_oil_real&d=${entry.date}&v=100`,
             displayText: 'เติมน้ำมันจริง +100 บาท',
+          },
+          style: 'secondary',
+          height: 'sm',
+          flex: 1,
+        },
+        {
+          type: 'button',
+          action: {
+            type: 'postback',
+            label: '💳 +100',
+            data: `a=add_credit&d=${entry.date}&v=100`,
+            displayText: 'เติมเครดิต +100 บาท',
           },
           style: 'secondary',
           height: 'sm',
@@ -1254,26 +1266,28 @@ export function generateEntryPreviewFlex(
 }
 
 /**
- * Generates a Live Fuel Price Flex Card (Bangchak / PTT + tomorrow alert if changed).
+ * Generates a Live Fuel Price Flex Card strictly from real-time pump prices (Bangchak / PTT).
+ * When `fuelSettings` is omitted, displays pure market pump prices with no Grab Tracker reference.
  */
-export function generateFuelPriceFlex(fuelData: FuelPriceResponse, fuelSettings: FuelSettings) {
+export function generateFuelPriceFlex(fuelData: FuelPriceResponse, fuelSettings?: FuelSettings | null) {
   const brandLabel = fuelData.brand === 'ptt' ? 'ปตท. (PTT)' : 'บางจาก (Bangchak)';
-  const rate = fuelSettings.rate_km_per_l || 71.4;
-  const activeKey = fuelSettings.fuel_type || 'gasohol_95';
-  const activePrice = fuelSettings.manual_price || fuelData.prices[activeKey] || fuelSettings.last_fetched_price || 39.09;
-  const costPerKm = activePrice / rate;
+  const rate = fuelSettings?.rate_km_per_l || 0;
+  const activeKey = fuelSettings?.fuel_type || '';
+  const liveActivePrice = (activeKey ? fuelData.prices[activeKey] : undefined) || fuelData.prices.gasohol_95 || 0;
+  const costPerKm = fuelSettings && liveActivePrice > 0 && rate > 0 ? liveActivePrice / rate : 0;
 
   const fuelLabels: Array<{ key: keyof FuelPriceResponse['prices']; name: string }> = [
     { key: 'gasohol_95', name: 'แก๊สโซฮอล์ 95' },
     { key: 'gasohol_91', name: 'แก๊สโซฮอล์ 91' },
     { key: 'gasohol_e20', name: 'แก๊สโซฮอล์ E20' },
+    { key: 'gasohol_e85', name: 'แก๊สโซฮอล์ E85' },
     { key: 'diesel', name: 'ดีเซล' },
   ];
 
   const rows: Record<string, unknown>[] = fuelLabels.map(({ key, name }) => {
     const val = fuelData.prices[key];
     const diff = fuelData.diffs?.[key];
-    const isActive = key === activeKey;
+    const isActive = Boolean(activeKey) && key === activeKey;
     const diffStr = diff && diff !== 0 ? ` (${diff > 0 ? `+${diff.toFixed(2)}` : diff.toFixed(2)})` : '';
     return buildRow(
       `${isActive ? '👉 ' : ''}${name}`,
@@ -1283,7 +1297,12 @@ export function generateFuelPriceFlex(fuelData: FuelPriceResponse, fuelSettings:
     );
   });
 
-  const activeDiff = fuelData.diffs?.[activeKey] || 0;
+  const checkKey = activeKey || 'gasohol_95';
+  const activeDiff = fuelData.diffs?.[checkKey] || 0;
+  const yestVal = fuelData.yesterdayPrices?.[checkKey];
+  const todayChange =
+    yestVal && liveActivePrice > 0 ? Number((liveActivePrice - yestVal).toFixed(2)) : 0;
+
   const alertBanner: Record<string, unknown>[] =
     activeDiff !== 0
       ? [
@@ -1311,7 +1330,38 @@ export function generateFuelPriceFlex(fuelData: FuelPriceResponse, fuelSettings:
             ],
           },
         ]
+      : todayChange !== 0
+      ? [
+          {
+            type: 'box',
+            layout: 'vertical',
+            margin: 'md',
+            backgroundColor: '#eff6ff',
+            cornerRadius: '12px',
+            paddingAll: '12px',
+            borderColor: '#bfdbfe',
+            borderWidth: '1px',
+            contents: [
+              {
+                type: 'text',
+                text: `ℹ️ แก๊สโซฮอล์ 95 วันนี้ปรับ${todayChange > 0 ? `ขึ้น +${todayChange.toFixed(2)}` : `ลง ${todayChange.toFixed(2)}`} ฿/ลิตร จากเมื่อวาน`,
+                size: 'xs',
+                color: '#1d4ed8',
+                weight: 'bold',
+                wrap: true,
+              },
+            ],
+          },
+        ]
       : [];
+
+  const cardRows: Record<string, unknown>[] = [...rows];
+  if (costPerKm > 0) {
+    cardRows.push({ type: 'separator', margin: 'md', color: '#e2e8f0' });
+    cardRows.push(
+      buildRow('🏍️ ต้นทุนวิ่งจริง (รถคุณ)', `${costPerKm.toFixed(2)} ฿/กม. (@${rate} กม./ล.)`, '#2563eb', '#64748b', true, 'md')
+    );
+  }
 
   return {
     type: 'flex',
@@ -1326,8 +1376,8 @@ export function generateFuelPriceFlex(fuelData: FuelPriceResponse, fuelSettings:
         paddingAll: '18px',
         contents: [
           { type: 'text', text: 'LIVE FUEL PRICE', color: '#ffedd5', size: 'xxs', weight: 'bold' },
-          { type: 'text', text: `⛽ ราคาน้ำมัน ${brandLabel}`, color: '#ffffff', size: 'lg', weight: 'bold', margin: 'xs' },
-          { type: 'text', text: `อัปเดต: ${fuelData.date}`, color: '#ffedd5', size: 'xs', margin: 'xs' },
+          { type: 'text', text: `⛽ ราคาน้ำมันวันนี้ (${brandLabel})`, color: '#ffffff', size: 'lg', weight: 'bold', margin: 'xs' },
+          { type: 'text', text: `อัปเดตสด: ${fuelData.date}`, color: '#ffedd5', size: 'xs', margin: 'xs' },
         ],
       },
       body: {
@@ -1345,11 +1395,7 @@ export function generateFuelPriceFlex(fuelData: FuelPriceResponse, fuelSettings:
             paddingAll: '16px',
             borderColor: '#e2e8f0',
             borderWidth: '1px',
-            contents: [
-              ...rows,
-              { type: 'separator', margin: 'md', color: '#e2e8f0' },
-              buildRow('🏍️ ต้นทุนวิ่งจริง (รถคุณ)', `${costPerKm.toFixed(2)} ฿/กม. (@${rate} กม./ล.)`, '#2563eb', '#64748b', true, 'md'),
-            ],
+            contents: cardRows,
           },
           ...alertBanner,
         ],
@@ -1671,10 +1717,10 @@ export function generateHelpFlex(appUrl = DEFAULT_APP_URL) {
             borderWidth: '1px',
             spacing: 'xs',
             contents: [
-              { type: 'text', text: '✍️ พิมพ์บันทึกงานด่วน', size: 'xs', weight: 'bold', color: '#2563eb' },
+              { type: 'text', text: '✍️ พิมพ์บันทึกงานด่วน (3 วิธีง่ายๆ)', size: 'xs', weight: 'bold', color: '#2563eb' },
               {
                 type: 'text',
-                text: 'ตัวอย่าง: "450 ทิป 30 งาน 11 ไมล์ 15420 3.5ชม"\nหรือ "บันทึกเมื่อวาน 380 ระยะ 45 2ชม30นาที ถอน 350"\nหรือบันทึกเฉพาะไมล์: "ไมล์ 15420" / "หยุด ไมล์ 15420"',
+                text: '1) แบบขีด /: ค่ารอบ/ทิป/งาน/ไมล์/ชม\n   เช่น "371.9/14/11/6763.3/3.5"\n2) พิมพ์ "แบบฟอร์ม" แล้วก๊อปมาแก้เลข\n3) พิมพ์คำสั้น: "371.9 ทิป 14 งาน 11 ไมล์ 6763.3"\n   หรือเฉพาะไมล์: "ไมล์ 6763.3" / "หยุด ไมล์ 6763.3"',
                 size: 'xs',
                 color: '#334155',
                 wrap: true,
@@ -1691,10 +1737,10 @@ export function generateHelpFlex(appUrl = DEFAULT_APP_URL) {
             borderWidth: '1px',
             spacing: 'xs',
             contents: [
-              { type: 'text', text: '⚡ คำสั่งลัดแก้ไข & ตั้งเป้า', size: 'xs', weight: 'bold', color: '#7c3aed' },
+              { type: 'text', text: '⚡ คำสั่งลัดเพิ่มยอด & ตั้งเป้า', size: 'xs', weight: 'bold', color: '#7c3aed' },
               {
                 type: 'text',
-                text: '• "+ทิป 25" — บวกทิปเพิ่มให้วันนี้\n• "เติมน้ำมัน 120" — บวกค่าน้ำมันเติมจริง\n• "ตั้งเป้าวัน 500" / "ตั้งเป้างาน 50" / "ตั้งเป้าเดือน 10000"\n• "ถ่ายน้ำมันเครื่อง" — รีเซ็ตระยะจากไมล์ล่าสุด',
+                text: '• "เติมเครดิต 200" — บวกเติมเครดิต Grab\n• "เติมน้ำมัน 120" — บวกเติมน้ำมันจริง\n• "+ทิป 25" / "ถอน 350" — บวกทิป / ยอดถอน\n• "ตั้งเป้าวัน 500" / "ตั้งเป้างาน 50" / "ถ่ายน้ำมันเครื่อง"',
                 size: 'xs',
                 color: '#334155',
                 wrap: true,
@@ -1732,6 +1778,12 @@ export function generateHelpFlex(appUrl = DEFAULT_APP_URL) {
         paddingEnd: '16px',
         paddingBottom: '16px',
         contents: [
+          {
+            type: 'button',
+            action: { type: 'message', label: '📝 ขอแบบฟอร์มบันทึกงาน', text: 'แบบฟอร์ม' },
+            style: 'secondary',
+            height: 'sm',
+          },
           {
             type: 'button',
             action: { type: 'message', label: '🎯 ดูเป้าหมายทั้งหมด', text: 'เป้าหมาย' },

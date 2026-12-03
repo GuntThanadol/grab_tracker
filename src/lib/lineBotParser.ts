@@ -10,8 +10,9 @@ export type BotCommand =
   | { kind: 'query_maintenance' }
   | { kind: 'query_goals' }
   | { kind: 'help' }
+  | { kind: 'show_template' }
   | { kind: 'rest_day'; date: string; note: string; odometer?: number | null }
-  | { kind: 'add_field'; field: 'tip' | 'oil_real'; amount: number; date: string }
+  | { kind: 'add_field'; field: 'tip' | 'oil_real' | 'credit' | 'withdraw'; amount: number; date: string }
   | { kind: 'set_goal'; target: 'daily' | 'weekly_trips' | 'monthly'; value: number }
   | { kind: 'reset_maint'; target: 'engine_oil' | 'gear_oil'; odometer: number | null }
   | { kind: 'entry_draft'; draft: ParsedEntryDraft }
@@ -76,9 +77,12 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
 
   const lower = text.toLowerCase();
 
-  // 1. Help
+  // 1. Help & Form Template
   if (/^(ช่วยเหลือ|วิธีใช้|คำสั่ง|เมนู|help|\?)$/i.test(lower)) {
     return { kind: 'help' };
+  }
+  if (/^(?:บันทึก|ฟอร์ม|แบบฟอร์ม|template)$/i.test(lower)) {
+    return { kind: 'show_template' };
   }
 
   // 1b. Explicit AI Q&A trigger (`ถาม ...`, `ai ...`, `ถาม ai ...`)
@@ -97,7 +101,7 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
   if (/^(ดู|สรุป|วันที่)\s+(.+)$/i.test(text)) {
     const rest = text.replace(/^(ดู|สรุป|วันที่)\s+/i, '');
     const parsed = parseFlexibleDateToken(rest, todayStr);
-    if (parsed.date !== todayStr || /วันนี้/.test(rest)) {
+    if (parsed.stripped !== rest.trim() || parsed.date !== todayStr) {
       return { kind: 'query_day', date: parsed.date, label: parsed.date };
     }
   }
@@ -139,15 +143,27 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
     return { kind: 'rest_day', date: todayStr, note, odometer };
   }
 
-  // 4. Quick incremental additions (`+ทิป 25`, `เติมน้ำมัน 120`)
-  const addTipMatch = text.match(/^(?:\+?\s*ทิป|เพิ่มทิป|\+)\s*(\d+(?:\.\d+)?)\s*(?:บาท|฿)?$/i);
+  // 4. Quick incremental additions (`+ทิป 25`, `เติมน้ำมัน 120`, `เติมเครดิต 200`, `ถอน 350`)
+  const { date: quickDate, stripped: quickText } = parseFlexibleDateToken(text, todayStr);
+
+  const addTipMatch = quickText.match(/^(?:\+?\s*ทิป|เพิ่มทิป|\+)\s*(\d+(?:\.\d+)?)\s*(?:บาท|฿)?$/i);
   if (addTipMatch) {
-    return { kind: 'add_field', field: 'tip', amount: parseFloat(addTipMatch[1]), date: todayStr };
+    return { kind: 'add_field', field: 'tip', amount: parseFloat(addTipMatch[1]), date: quickDate };
   }
 
-  const addOilMatch = text.match(/^(?:เติมน้ำมันจริง|เติมน้ำมัน|\+?เติมจริง)\s*(\d+(?:\.\d+)?)\s*(?:บาท|฿)?$/i);
+  const addOilMatch = quickText.match(/^(?:เติมน้ำมันจริง|เติมน้ำมัน|\+?เติมจริง)\s*(\d+(?:\.\d+)?)\s*(?:บาท|฿)?$/i);
   if (addOilMatch) {
-    return { kind: 'add_field', field: 'oil_real', amount: parseFloat(addOilMatch[1]), date: todayStr };
+    return { kind: 'add_field', field: 'oil_real', amount: parseFloat(addOilMatch[1]), date: quickDate };
+  }
+
+  const addCreditMatch = quickText.match(/^(?:\+?\s*เติมเครดิต|\+?\s*เครดิต|เพิ่มเครดิต)\s*(\d+(?:\.\d+)?)\s*(?:บาท|฿)?$/i);
+  if (addCreditMatch) {
+    return { kind: 'add_field', field: 'credit', amount: parseFloat(addCreditMatch[1]), date: quickDate };
+  }
+
+  const addWithdrawMatch = quickText.match(/^(?:\+?\s*ถอนเงิน|\+?\s*ถอน|เพิ่มถอน)\s*(\d+(?:\.\d+)?)\s*(?:บาท|฿)?$/i);
+  if (addWithdrawMatch) {
+    return { kind: 'add_field', field: 'withdraw', amount: parseFloat(addWithdrawMatch[1]), date: quickDate };
   }
 
   // 5. Goal setters (`ตั้งเป้าวัน 500`, `ตั้งเป้างาน 50`, `ตั้งเป้าเดือน 10000`)
@@ -182,8 +198,58 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
     };
   }
 
+  // 6b. Numeric Slash Shorthand: [บันทึก] [วันที่] grab/tip/trips/odo[/hours[/withdraw[/credit[/oil_real]]]] [note]
+  let slashSource = text.replace(/^(?:บันทึก|ส่งงาน|สรุปงาน)\s*/i, '').trim();
+  let slashDate = todayStr;
+  const leadingSlashDateMatch = slashSource.match(
+    /^(วันนี้|เมื่อวาน|20\d{2}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s+(.+)$/
+  );
+  if (leadingSlashDateMatch) {
+    slashDate = parseFlexibleDateToken(leadingSlashDateMatch[1], todayStr).date;
+    slashSource = leadingSlashDateMatch[2].trim();
+  }
+  const slashEntryMatch = slashSource.match(
+    /^(\d+(?:\.\d+)?(?:\s*\/\s*\d*(?:\.\d+)?){3,7})(?:\s+(.+))?$/
+  );
+  if (slashEntryMatch) {
+    const parts = slashEntryMatch[1].split('/').map((s) => s.trim());
+    const parsePart = (idx: number): number => {
+      const val = parts[idx] ? parseFloat(parts[idx]) : 0;
+      return Number.isFinite(val) && val > 0 ? val : 0;
+    };
+    const grabVal = parsePart(0);
+    const tipVal = parsePart(1);
+    const tripsRaw = parsePart(2);
+    const odoRaw = parsePart(3);
+    const hoursRaw = parsePart(4);
+    const withdrawVal = parsePart(5);
+    const creditVal = parsePart(6);
+    const oilRealVal = parsePart(7);
+    const trailingNote = (slashEntryMatch[2] || '')
+      .replace(/^(?:โน้ต|หมายเหตุ)\s*[:：]?\s*/i, '')
+      .trim();
+
+    return {
+      kind: 'entry_draft',
+      draft: {
+        date: slashDate,
+        grab: grabVal,
+        tip: tipVal,
+        trips: tripsRaw > 0 ? Math.round(tripsRaw) : null,
+        odometer: odoRaw > 0 ? Number(odoRaw.toFixed(1)) : null,
+        distance: null,
+        oil: null,
+        oil_real: oilRealVal,
+        credit: creditVal,
+        withdraw: withdrawVal,
+        hours: hoursRaw > 0 ? Number(hoursRaw.toFixed(2)) : null,
+        note: trailingNote,
+      },
+    };
+  }
+
   // 7. Shorthand Work Entry (`450 ทิป 30 งาน 11 ไมล์ 15420 3.5ชม`, `บันทึก ...`, or standalone `ไมล์ 15420`)
-  const startsWithRecordPrefix = /^(?:บันทึก|ส่งงาน|สรุปงาน|บันทึกไมล์)\b/i.test(text);
+  const startsWithRecordPrefix = /^(?:บันทึกไมล์|บันทึก|ส่งงาน|สรุปงาน)(?=\s|$)/i.test(text);
   const startsWithStandaloneOdo = /^(?:ไมล์|เลขไมล์|odo)\s*\d+(?:\.\d+)?(?:\s|$)/i.test(text);
   const hasDriverKeyword = /(?:ทิป|งาน|รอบ|ไมล์|ระยะ|กม|ชม\.?|ชั่วโมง|นาที|ถอน|เครดิต|เติมจริง|น้ำมัน|โน้ต|หมายเหตุ|\d+:\d+)/i.test(
     text
@@ -193,9 +259,9 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
   if (startsWithRecordPrefix || startsWithStandaloneOdo || (startsWithNumber && hasDriverKeyword)) {
     let working = text.replace(/^(?:บันทึกไมล์|บันทึก|ส่งงาน|สรุปงาน)\s*/i, '').trim();
 
-    // Extract note first so numbers inside note aren't parsed as fields
+    // Extract note first so numbers inside note aren't parsed as fields (allows blank trailing `โน้ต`)
     let note = '';
-    const noteMatch = working.match(/(?:โน้ต|หมายเหตุ)\s*[:：]?\s*(.+)$/i);
+    const noteMatch = working.match(/(?:โน้ต|หมายเหตุ)\s*[:：]?\s*(.*)$/i);
     if (noteMatch) {
       note = noteMatch[1].trim();
       working = working.slice(0, noteMatch.index).trim();
@@ -214,21 +280,6 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
     let credit = 0;
     let hours: number | null = null;
 
-    // Extract explicit duration (e.g. `3 ชม 20 นาที`, `3.5ชม`, `3:20`)
-    const hmRegex = /(\d+(?:\.\d+)?)\s*(?:ชั่วโมง|ชม\.?)(?:\s*(\d+)\s*(?:นาที|น\.?))?/i;
-    const colonRegex = /\b(\d{1,2}:\d{2})\b/;
-    const hmMatch = working.match(hmRegex);
-    if (hmMatch) {
-      hours = parseDurationInput(hmMatch[0]);
-      working = working.replace(hmMatch[0], ' ');
-    } else {
-      const colonMatch = working.match(colonRegex);
-      if (colonMatch) {
-        hours = parseDurationInput(colonMatch[1]);
-        working = working.replace(colonMatch[0], ' ');
-      }
-    }
-
     const extractNum = (regex: RegExp): number | null => {
       const m = working.match(regex);
       if (!m) return null;
@@ -237,10 +288,13 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
       return Number.isFinite(val) ? val : null;
     };
 
+    // Extract explicit grab first so `ค่ารอบ` is never partially matched by `รอบ` (trips)
+    let grab = extractNum(/(?:grab|แกร็บ|ค่ารอบ|ยอด)\s*(\d+(?:\.\d+)?)/i);
+
     tip = extractNum(/(?:ทิป|tip)\s*(\d+(?:\.\d+)?)/i) ?? 0;
-    const parsedTrips = extractNum(/(?:งาน|รอบ|trips?)\s*(\d+)/i);
+    const parsedTrips = extractNum(/(?:^|\s)(?:งาน|รอบ|trips?)\s*(\d+)/i);
     if (parsedTrips === null) {
-      const suffixTrips = extractNum(/(\d+)\s*(?:งาน|รอบ)/i);
+      const suffixTrips = extractNum(/(\d+)\s*(?:งาน|รอบ)(?=\s|$)/i);
       if (suffixTrips !== null) trips = Math.round(suffixTrips);
     } else {
       trips = Math.round(parsedTrips);
@@ -254,11 +308,32 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
 
     oilReal = extractNum(/(?:เติมจริง|เติมน้ำมัน|oil_real)\s*(\d+(?:\.\d+)?)/i) ?? 0;
     oil = extractNum(/(?:ค่าน้ำมัน|น้ำมัน|oil)\s*(\d+(?:\.\d+)?)/i);
-    withdraw = extractNum(/(?:ถอน|withdraw)\s*(\d+(?:\.\d+)?)/i) ?? 0;
-    credit = extractNum(/(?:เครดิต|credit)\s*(\d+(?:\.\d+)?)/i) ?? 0;
+    withdraw = extractNum(/(?:ถอนเงิน|ถอน|withdraw)\s*(\d+(?:\.\d+)?)/i) ?? 0;
+    credit = extractNum(/(?:เติมเครดิต|เครดิต|credit)\s*(\d+(?:\.\d+)?)/i) ?? 0;
 
-    // Explicit grab keyword OR leftover leading/first number
-    let grab = extractNum(/(?:grab|แกร็บ|ค่ารอบ|ยอด)\s*(\d+(?:\.\d+)?)/i);
+    // Extract explicit duration AFTER labeled fields (supports `3 ชม 20 นาที`, `3.5ชม`, `ชม 3.5`, `3:20`)
+    const hmRegex = /(\d+(?:\.\d+)?)\s*(?:ชั่วโมง|ชม\.?)(?:\s*(\d+)\s*(?:นาที|น\.?))?/i;
+    const prefixHmRegex = /(?:ชั่วโมง|ชม\.?)\s*(\d+(?:\.\d+)?)(?:\s*(?:นาที|น\.?))?/i;
+    const colonRegex = /\b(\d{1,2}:\d{2})\b/;
+    const hmMatch = working.match(hmRegex);
+    if (hmMatch) {
+      hours = parseDurationInput(hmMatch[0]);
+      working = working.replace(hmMatch[0], ' ');
+    } else {
+      const prefixHmMatch = working.match(prefixHmRegex);
+      if (prefixHmMatch) {
+        hours = parseDurationInput(prefixHmMatch[1]);
+        working = working.replace(prefixHmMatch[0], ' ');
+      } else {
+        const colonMatch = working.match(colonRegex);
+        if (colonMatch) {
+          hours = parseDurationInput(colonMatch[1]);
+          working = working.replace(colonMatch[0], ' ');
+        }
+      }
+    }
+
+    // Fallback to leading/first unlabelled number for grab fare
     if (grab === null) {
       const firstNum = working.match(/\b(\d+(?:\.\d+)?)\b/);
       if (firstNum) {

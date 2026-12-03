@@ -70,8 +70,8 @@ export async function GET(req: NextRequest) {
     const pushed: string[] = [];
     const messagesToSend: Record<string, unknown>[] = [];
 
-    // 1. Fuel Price Tomorrow Change Check
-    const oilData = await getLiveFuelPrices(fuelSettings.brand || 'bcp');
+    // 1. Fuel Price Tomorrow Change Check (live Bangchak with PTT fallback)
+    const oilData = await getLiveFuelPrices('bcp');
     if (oilData) {
       const activeKey = fuelSettings.fuel_type || 'gasohol_95';
       const activeDiff = oilData.diffs?.[activeKey] || 0;

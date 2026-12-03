@@ -163,14 +163,29 @@ export async function prepareEntryDraft(client: SupabaseClient, rawDraft: Parsed
   const [prevOdoInfo, fuelSettings, existingRes] = await Promise.all([
     getLatestOdometerServer(client, draft.date),
     fetchFuelSettingsServer(client),
-    client.from('entries').select('id').eq('date', draft.date).maybeSingle(),
+    client.from('entries').select('*').eq('date', draft.date).maybeSingle(),
   ]);
+
+  const existingRow = existingRes.data as Entry | null;
 
   const isWorkDraft =
     draft.grab > 0 ||
     draft.tip > 0 ||
     (draft.trips !== null && draft.trips > 0) ||
     (draft.hours !== null && draft.hours > 0);
+
+  // Preserve earlier same-day quick-adds (e.g. morning credit/fuel) when logging evening work
+  if (existingRow && isWorkDraft) {
+    if (draft.credit === 0 && Number(existingRow.credit) > 0) {
+      draft.credit = Number(existingRow.credit);
+    }
+    if (draft.oil_real === 0 && Number(existingRow.oil_real) > 0) {
+      draft.oil_real = Number(existingRow.oil_real);
+    }
+    if (draft.withdraw === 0 && Number(existingRow.withdraw) > 0) {
+      draft.withdraw = Number(existingRow.withdraw);
+    }
+  }
 
   if (!isWorkDraft && draft.odometer) {
     draft.distance = null;
@@ -195,7 +210,7 @@ export async function prepareEntryDraft(client: SupabaseClient, rawDraft: Parsed
   return {
     draft,
     prevOdoInfo,
-    isExistingDate: Boolean(existingRes.data),
+    isExistingDate: Boolean(existingRow),
     confirmData: encodeDraftPostback(draft),
   };
 }
