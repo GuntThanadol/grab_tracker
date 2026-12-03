@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { getAuthorizationHeaders } from '@/lib/auth';
 import { fmt, fmtInt, fmtDateSlash, fmtDateTh, isWorkDay, income, profit, tripsCount, setLocalCustomTrip, odometerValue, setLocalCustomOdometer, TH_MONTHS, formatDuration, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
 import { exportEntriesToExcel, parseExcelBuffer } from '@/lib/excel';
-import { Search, Edit2, Trash2, Loader2, Send, Calendar, Gift, RotateCcw } from 'lucide-react';
+import { Search, Edit2, Trash2, Loader2, Send, Calendar, Gift, RotateCcw, Lock } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { ImportPreviewModal, EditEntryModal, DeleteConfirmModal } from './HistoryModals';
 
@@ -38,6 +38,7 @@ export const checkHasAnyInc = (n: string | null | undefined): boolean => {
 };
 
 export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole }: HistoryTabProps) {
+  const isGuest = userRole === 'guest';
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
@@ -115,16 +116,18 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
     }
 
     // Incentive Filter (อินพิเศษ / อินเพชร)
-    if (incFilter === 'any') {
-      list = list.filter((r) => checkHasAnyInc(r.note));
-    } else if (incFilter === 'special') {
-      list = list.filter((r) => checkHasSpecialInc(r.note));
-    } else if (incFilter === 'gem') {
-      list = list.filter((r) => checkHasGemInc(r.note));
-    } else if (incFilter === 'both') {
-      list = list.filter((r) => checkHasSpecialInc(r.note) && checkHasGemInc(r.note));
-    } else if (incFilter === 'none') {
-      list = list.filter((r) => !checkHasAnyInc(r.note));
+    if (!isGuest) {
+      if (incFilter === 'any') {
+        list = list.filter((r) => checkHasAnyInc(r.note));
+      } else if (incFilter === 'special') {
+        list = list.filter((r) => checkHasSpecialInc(r.note));
+      } else if (incFilter === 'gem') {
+        list = list.filter((r) => checkHasGemInc(r.note));
+      } else if (incFilter === 'both') {
+        list = list.filter((r) => checkHasSpecialInc(r.note) && checkHasGemInc(r.note));
+      } else if (incFilter === 'none') {
+        list = list.filter((r) => !checkHasAnyInc(r.note));
+      }
     }
 
     // Profit Filter (Ranges: 300-399.99, 400-499.99, etc.)
@@ -156,8 +159,12 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
 
     if (searchTerm.trim()) {
       const q = searchTerm.toLowerCase();
-      list = list.filter(
-        (r) => r.date.includes(q) || (r.note && r.note.toLowerCase().includes(q))
+      list = list.filter((r) =>
+        isGuest
+          ? r.date.includes(q) ||
+            fmtDateSlash(r.date).toLowerCase().includes(q) ||
+            fmtDateTh(r.date).toLowerCase().includes(q)
+          : r.date.includes(q) || (r.note && r.note.toLowerCase().includes(q))
       );
     }
 
@@ -187,7 +194,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
     });
 
     return list;
-  }, [entries, selectedMonth, typeFilter, dowFilter, tipFilter, incFilter, profitFilter, searchTerm, sortBy]);
+  }, [entries, selectedMonth, typeFilter, dowFilter, tipFilter, incFilter, profitFilter, searchTerm, sortBy, isGuest]);
 
   // Active filter count
   const activeFilterCount = useMemo(() => {
@@ -251,11 +258,13 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
 
   // Export Excel
   const handleExportExcel = () => {
+    if (isGuest) return;
     exportEntriesToExcel(filteredEntries);
   };
 
   // Delete Action
   const handleDelete = async (id: string) => {
+    if (isGuest) return;
     try {
       const { error } = await supabase.from('entries').delete().eq('id', id);
       if (error) throw error;
@@ -270,7 +279,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
   // Save Edit Action
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingEntry) return;
+    if (isGuest || !editingEntry) return;
 
     setEditLoading(true);
     const parsedTrips = editingEntry.trips ? Math.round(Number(editingEntry.trips)) : null;
@@ -344,6 +353,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
 
   // Send single entry report to LINE
   const handleSendLine = async (entry: Entry) => {
+    if (isGuest) return;
     setSendingLineId(entry.id);
     try {
       const authorizationHeaders = await getAuthorizationHeaders();
@@ -368,6 +378,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
 
   // Handle Excel File Selection
   const handleImportExcel = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isGuest) return;
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
@@ -392,7 +403,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
   };
 
   const confirmImport = async () => {
-    if (!pendingImport || pendingImport.length === 0) return;
+    if (isGuest || !pendingImport || pendingImport.length === 0) return;
     setIsImporting(true);
     setImportStatusMsg(`กำลังนำเข้าข้อมูล ${pendingImport.length} วันลง Supabase...`);
 
@@ -451,7 +462,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
                 type="text"
-                placeholder="ค้นหาวันที่ เช่น 2026-09 หรือหมายเหตุ..."
+                placeholder={isGuest ? 'ค้นหาวันที่ เช่น 2026-09...' : 'ค้นหาวันที่ เช่น 2026-09 หรือหมายเหตุ...'}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3.5 py-2 text-base sm:text-sm text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-800 dark:bg-slate-800 dark:text-white transition"
@@ -505,7 +516,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
 
           {/* Actions: Import & Export Excel */}
           <div className="flex items-center gap-2 shrink-0">
-            {userRole !== 'guest' && (
+            {!isGuest && (
               <label
                 className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition shadow-sm cursor-pointer active:scale-95 touch-manipulation"
                 title="นำเข้าไฟล์ Excel (.xlsx, .xls, .csv)"
@@ -522,13 +533,25 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
               </label>
             )}
 
-            <button
-              onClick={handleExportExcel}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60 transition shadow-sm active:scale-95 touch-manipulation"
-            >
-              <span className="text-base">📤</span>
-              <span>Export ({filteredEntries.length})</span>
-            </button>
+            {isGuest ? (
+              <button
+                type="button"
+                disabled
+                title="เฉพาะผู้ดูแลระบบ (Admin)"
+                className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-400 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-500 cursor-not-allowed opacity-70"
+              >
+                <Lock className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400" />
+                <span>Export</span>
+              </button>
+            ) : (
+              <button
+                onClick={handleExportExcel}
+                className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60 transition shadow-sm active:scale-95 touch-manipulation"
+              >
+                <span className="text-base">📤</span>
+                <span>Export ({filteredEntries.length})</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -586,34 +609,38 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
               <span>{tipFilter === 'has_tip' ? '✓ มีทิป' : '🎁 มีทิป'}</span>
             </button>
 
-            <button
-              onClick={() => setIncFilter(incFilter === 'special' ? 'all' : 'special')}
-              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition active:scale-95 border ${
-                incFilter === 'special'
-                  ? 'bg-orange-500 text-white border-orange-600 shadow-sm font-bold dark:bg-orange-500 dark:text-slate-950'
-                  : 'border-orange-200/80 bg-orange-50 text-orange-800 hover:bg-orange-100 dark:border-orange-900/50 dark:bg-orange-950/40 dark:text-orange-300 dark:hover:bg-orange-900/60'
-              }`}
-            >
-              <span>🔥</span>
-              <span>{incFilter === 'special' ? '✓ อินพิเศษ' : 'อินพิเศษ'}</span>
-            </button>
+            {!isGuest && (
+              <>
+                <button
+                  onClick={() => setIncFilter(incFilter === 'special' ? 'all' : 'special')}
+                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition active:scale-95 border ${
+                    incFilter === 'special'
+                      ? 'bg-orange-500 text-white border-orange-600 shadow-sm font-bold dark:bg-orange-500 dark:text-slate-950'
+                      : 'border-orange-200/80 bg-orange-50 text-orange-800 hover:bg-orange-100 dark:border-orange-900/50 dark:bg-orange-950/40 dark:text-orange-300 dark:hover:bg-orange-900/60'
+                  }`}
+                >
+                  <span>🔥</span>
+                  <span>{incFilter === 'special' ? '✓ อินพิเศษ' : 'อินพิเศษ'}</span>
+                </button>
 
-            <button
-              onClick={() => setIncFilter(incFilter === 'gem' ? 'all' : 'gem')}
-              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition active:scale-95 border ${
-                incFilter === 'gem'
-                  ? 'bg-purple-600 text-white border-purple-700 shadow-sm font-bold dark:bg-purple-500 dark:text-slate-950'
-                  : 'border-purple-200/80 bg-purple-50 text-purple-800 hover:bg-purple-100 dark:border-purple-900/50 dark:bg-purple-950/40 dark:text-purple-300 dark:hover:bg-purple-900/60'
-              }`}
-            >
-              <span>💎</span>
-              <span>{incFilter === 'gem' ? '✓ อินเพชร' : 'อินเพชร'}</span>
-            </button>
+                <button
+                  onClick={() => setIncFilter(incFilter === 'gem' ? 'all' : 'gem')}
+                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition active:scale-95 border ${
+                    incFilter === 'gem'
+                      ? 'bg-purple-600 text-white border-purple-700 shadow-sm font-bold dark:bg-purple-500 dark:text-slate-950'
+                      : 'border-purple-200/80 bg-purple-50 text-purple-800 hover:bg-purple-100 dark:border-purple-900/50 dark:bg-purple-950/40 dark:text-purple-300 dark:hover:bg-purple-900/60'
+                  }`}
+                >
+                  <span>💎</span>
+                  <span>{incFilter === 'gem' ? '✓ อินเพชร' : 'อินเพชร'}</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 
         {/* Row 3: Dropdowns for Day of Week, Tip, Profit, Sort Order & Reset */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 text-xs">
+        <div className={`grid grid-cols-2 sm:grid-cols-3 ${isGuest ? 'lg:grid-cols-5' : 'lg:grid-cols-6'} gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 text-xs`}>
           {/* Day of Week Dropdown */}
           <div className="relative">
             <label className="block text-[10px] text-slate-400 font-medium mb-1">วันในสัปดาห์</label>
@@ -650,21 +677,23 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
           </div>
 
           {/* Incentive Filter Dropdown */}
-          <div className="relative">
-            <label className="block text-[10px] text-slate-400 font-medium mb-1">อินเซนทีฟ (พิเศษ/เพชร)</label>
-            <select
-              value={incFilter}
-              onChange={(e) => setIncFilter(e.target.value as IncFilter)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-800 dark:bg-slate-800 dark:text-slate-200"
-            >
-              <option value="all">🎯 อินเซนทีฟทั้งหมด</option>
-              <option value="any">🎯 มีอิน (พิเศษ/เพชร)</option>
-              <option value="special">🔥 เฉพาะอินพิเศษ</option>
-              <option value="gem">💎 เฉพาะอินเพชร</option>
-              <option value="both">⭐ ได้ทั้งพิเศษ + เพชร</option>
-              <option value="none">⚪ ไม่มีอินเซนทีฟ</option>
-            </select>
-          </div>
+          {!isGuest && (
+            <div className="relative">
+              <label className="block text-[10px] text-slate-400 font-medium mb-1">อินเซนทีฟ (พิเศษ/เพชร)</label>
+              <select
+                value={incFilter}
+                onChange={(e) => setIncFilter(e.target.value as IncFilter)}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-800 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <option value="all">🎯 อินเซนทีฟทั้งหมด</option>
+                <option value="any">🎯 มีอิน (พิเศษ/เพชร)</option>
+                <option value="special">🔥 เฉพาะอินพิเศษ</option>
+                <option value="gem">💎 เฉพาะอินเพชร</option>
+                <option value="both">⭐ ได้ทั้งพิเศษ + เพชร</option>
+                <option value="none">⚪ ไม่มีอินเซนทีฟ</option>
+              </select>
+            </div>
+          )}
 
           {/* Profit Filter Dropdown */}
           <div className="relative">
@@ -705,7 +734,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
           </div>
 
           {/* Reset Filters Button */}
-          <div className="flex flex-col justify-end col-span-2 sm:col-span-3 lg:col-span-1">
+          <div className={`flex flex-col justify-end ${isGuest ? 'col-span-2 sm:col-span-2 lg:col-span-1' : 'col-span-2 sm:col-span-3 lg:col-span-1'}`}>
             {hasActiveFilters ? (
               <button
                 onClick={resetFilters}
@@ -752,7 +781,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
               </span>
             </>
           )}
-          {filterStats.incCount > 0 && (
+          {!isGuest && filterStats.incCount > 0 && (
             <>
               <span>•</span>
               <span className="inline-flex items-center gap-1 text-purple-700 dark:text-purple-400 font-bold font-mono">
@@ -798,19 +827,23 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                 <th className="px-3 py-3 text-right font-bold text-emerald-600 dark:text-emerald-400">รวม (฿)</th>
                 <th className="px-3 py-3 text-right">ระยะทาง (กม.)</th>
                 <th className="px-3 py-3 text-right text-rose-500">น้ำมัน (฿)</th>
-                <th className="px-3 py-3 text-right">เติมจริง (฿)</th>
-                <th className="px-3 py-3 text-right">เครดิต (฿)</th>
-                <th className="px-3 py-3 text-right">ถอน (฿)</th>
+                {!isGuest && (
+                  <>
+                    <th className="px-3 py-3 text-right">เติมจริง (฿)</th>
+                    <th className="px-3 py-3 text-right">เครดิต (฿)</th>
+                    <th className="px-3 py-3 text-right">ถอน (฿)</th>
+                  </>
+                )}
                 <th className="px-3 py-3 text-right">ชม.</th>
                 <th className="px-3 py-3 text-right font-black">กำไรสุทธิ</th>
-                <th className="px-3 py-3">หมายเหตุ</th>
-                {userRole !== 'guest' && <th className="px-3 py-3 text-center">จัดการ</th>}
+                {!isGuest && <th className="px-3 py-3">หมายเหตุ</th>}
+                {!isGuest && <th className="px-3 py-3 text-center">จัดการ</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredEntries.length === 0 ? (
                 <tr>
-                  <td colSpan={userRole === 'guest' ? 13 : 14} className="py-12 text-center text-slate-400">
+                  <td colSpan={isGuest ? 9 : 14} className="py-12 text-center text-slate-400">
                     ไม่พบรายการข้อมูลตามตัวกรอง
                   </td>
                 </tr>
@@ -864,7 +897,13 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                         {isOdoOnly ? <span className="text-slate-300 font-normal">—</span> : fmt(income(r))}
                       </td>
                       <td className="whitespace-nowrap px-3 py-3 text-right font-bold text-blue-600 dark:text-blue-400">
-                        {isOdoOnly && odoVal !== null ? (
+                        {isGuest ? (
+                          distVal !== '—' ? (
+                            <div>{distVal} กม.</div>
+                          ) : (
+                            <span className="text-slate-300 font-normal">—</span>
+                          )
+                        ) : isOdoOnly && odoVal !== null ? (
                           <div className="flex flex-col items-end gap-0.5">
                             <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-mono">
                               <span>📟</span>
@@ -894,15 +933,19 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                       <td className="whitespace-nowrap px-3 py-3 text-right font-medium text-rose-600 dark:text-rose-400">
                         {wOil > 0 ? fmt(wOil) : <span className="text-slate-300">—</span>}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-400">
-                        {Number(r.oil_real) > 0 ? fmt(r.oil_real) : <span className="text-slate-300">—</span>}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-400">
-                        {Number(r.credit) > 0 ? fmt(r.credit) : <span className="text-slate-300">—</span>}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-400">
-                        {Number(r.withdraw) > 0 ? fmt(r.withdraw) : <span className="text-slate-300">—</span>}
-                      </td>
+                      {!isGuest && (
+                        <>
+                          <td className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-400">
+                            {Number(r.oil_real) > 0 ? fmt(r.oil_real) : <span className="text-slate-300">—</span>}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-400">
+                            {Number(r.credit) > 0 ? fmt(r.credit) : <span className="text-slate-300">—</span>}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-400">
+                            {Number(r.withdraw) > 0 ? fmt(r.withdraw) : <span className="text-slate-300">—</span>}
+                          </td>
+                        </>
+                      )}
                       <td
                         className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-300 font-medium"
                         title={wHours > 0 ? `${wHours.toFixed(2)} ชม.` : undefined}
@@ -913,7 +956,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                         {isOdoOnly ? (
                           <span
                             className="text-xs font-medium text-slate-400 dark:text-slate-500"
-                            title="บันทึกเฉพาะเลขไมล์ ไม่คิดกำไร"
+                            title={isGuest ? undefined : 'บันทึกเฉพาะเลขไมล์ ไม่คิดกำไร'}
                           >
                             —
                           </span>
@@ -923,26 +966,28 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                           </span>
                         )}
                       </td>
-                      <td className="max-w-[170px] px-3 py-3 text-xs text-slate-500 dark:text-slate-400" title={r.note || ''}>
-                        {r.note ? (
-                          <div className="flex items-center gap-1 flex-wrap">
-                            {checkHasSpecialInc(r.note) && (
-                              <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-orange-100 text-orange-800 dark:bg-orange-950/70 dark:text-orange-300 shrink-0">
-                                🔥 อินพิเศษ
-                              </span>
-                            )}
-                            {checkHasGemInc(r.note) && (
-                              <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300 shrink-0">
-                                💎 อินเพชร
-                              </span>
-                            )}
-                            <span className="truncate">{r.note}</span>
-                          </div>
-                        ) : (
-                          <span className="text-slate-300">—</span>
-                        )}
-                      </td>
-                      {userRole !== 'guest' && (
+                      {!isGuest && (
+                        <td className="max-w-[170px] px-3 py-3 text-xs text-slate-500 dark:text-slate-400" title={r.note || ''}>
+                          {r.note ? (
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {checkHasSpecialInc(r.note) && (
+                                <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-orange-100 text-orange-800 dark:bg-orange-950/70 dark:text-orange-300 shrink-0">
+                                  🔥 อินพิเศษ
+                                </span>
+                              )}
+                              {checkHasGemInc(r.note) && (
+                                <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300 shrink-0">
+                                  💎 อินเพชร
+                                </span>
+                              )}
+                              <span className="truncate">{r.note}</span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
+                        </td>
+                      )}
+                      {!isGuest && (
                         <td className="whitespace-nowrap px-3 py-3 text-center">
                           <div className="flex items-center justify-center gap-1.5">
                             <button
@@ -990,30 +1035,34 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
         </div>
       </div>
 
-      {/* Modals */}
-      <ImportPreviewModal
-        pendingImport={pendingImport}
-        isImporting={isImporting}
-        importStatusMsg={importStatusMsg}
-        onCancel={() => setPendingImport(null)}
-        onConfirm={confirmImport}
-      />
+      {/* Modals (Admin only) */}
+      {!isGuest && (
+        <>
+          <ImportPreviewModal
+            pendingImport={pendingImport}
+            isImporting={isImporting}
+            importStatusMsg={importStatusMsg}
+            onCancel={() => setPendingImport(null)}
+            onConfirm={confirmImport}
+          />
 
-      <EditEntryModal
-        editingEntry={editingEntry}
-        entries={entries}
-        editLoading={editLoading}
-        fuelSettings={fuelSettings}
-        onChange={setEditingEntry}
-        onClose={() => setEditingEntry(null)}
-        onSave={handleSaveEdit}
-      />
+          <EditEntryModal
+            editingEntry={editingEntry}
+            entries={entries}
+            editLoading={editLoading}
+            fuelSettings={fuelSettings}
+            onChange={setEditingEntry}
+            onClose={() => setEditingEntry(null)}
+            onSave={handleSaveEdit}
+          />
 
-      <DeleteConfirmModal
-        deleteConfirmId={deleteConfirmId}
-        onCancel={() => setDeleteConfirmId(null)}
-        onConfirm={handleDelete}
-      />
+          <DeleteConfirmModal
+            deleteConfirmId={deleteConfirmId}
+            onCancel={() => setDeleteConfirmId(null)}
+            onConfirm={handleDelete}
+          />
+        </>
+      )}
     </div>
   );
 }

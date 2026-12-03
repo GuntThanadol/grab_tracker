@@ -1,18 +1,20 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { Entry } from '@/types';
+import { Entry, UserRole } from '@/types';
 import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, fmtDateTh, fmtDateSlash, TH_DOWS, TH_DOWS_S, formatDuration, isOdometerOnlyEntry, odometerValue, workOil, workDistance, workHours } from '@/lib/utils';
 import { TrendingUp, Calendar, Zap, Bike, Award, Layers, Info, X } from 'lucide-react';
 
 interface AnalyticsChartsProps {
   entries: Entry[];
+  userRole?: UserRole | null;
 }
 
 type ChartMode = 'trend' | 'breakdown' | 'dow' | 'efficiency';
 type TimeRange = '7' | '14' | '30' | '60' | 'all';
 
-export default function AnalyticsCharts({ entries }: AnalyticsChartsProps) {
+export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsProps) {
+  const isGuest = userRole === 'guest';
   const [mode, setMode] = useState<ChartMode>('trend');
   const [timeRange, setTimeRange] = useState<TimeRange>('30');
   const [selectedEntry, setSelectedEntry] = useState<Entry | null>(null);
@@ -388,9 +390,15 @@ export default function AnalyticsCharts({ entries }: AnalyticsChartsProps) {
               <div className="font-bold flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300">
                 <span>📅 {fmtDateSlash(selectedEntry.date)} ({fmtDateTh(selectedEntry.date)})</span>
                 {isOdometerOnlyEntry(selectedEntry) ? (
-                  <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                    📟 บันทึกไมล์ (ไม่ได้วิ่งงาน)
-                  </span>
+                  isGuest ? (
+                    <span className="rounded bg-slate-200 px-1.5 py-0.2 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                      วันหยุด
+                    </span>
+                  ) : (
+                    <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                      📟 บันทึกไมล์ (ไม่ได้วิ่งงาน)
+                    </span>
+                  )
                 ) : (
                   !isWorkDay(selectedEntry) && (
                     <span className="rounded bg-slate-200 px-1.5 py-0.2 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-400">
@@ -400,9 +408,15 @@ export default function AnalyticsCharts({ entries }: AnalyticsChartsProps) {
                 )}
               </div>
               {isOdometerOnlyEntry(selectedEntry) ? (
-                <div className="font-black text-sm text-blue-700 dark:text-blue-400 font-mono">
-                  เลขไมล์: {odometerValue(selectedEntry)?.toLocaleString('th-TH')} กม.
-                </div>
+                isGuest ? (
+                  <div className="font-black text-sm text-slate-400 dark:text-slate-500">
+                    กำไรสุทธิ: —
+                  </div>
+                ) : (
+                  <div className="font-black text-sm text-blue-700 dark:text-blue-400 font-mono">
+                    เลขไมล์: {odometerValue(selectedEntry)?.toLocaleString('th-TH')} กม.
+                  </div>
+                )
               ) : (
                 <div className="font-black text-sm text-emerald-700 dark:text-emerald-400">
                   กำไรสุทธิ: {fmt(profit(selectedEntry))} ฿
@@ -421,11 +435,15 @@ export default function AnalyticsCharts({ entries }: AnalyticsChartsProps) {
                 )}
               </div>
               <div>
-                <span className="text-slate-500 dark:text-slate-400 block">ค่าน้ำมัน (ประมาณ/จริง):</span>
+                <span className="text-slate-500 dark:text-slate-400 block">
+                  {isGuest ? 'ค่าน้ำมัน (ประมาณ):' : 'ค่าน้ำมัน (ประมาณ/จริง):'}
+                </span>
                 <strong className="text-rose-600 dark:text-rose-400 font-mono">
                   {workOil(selectedEntry) > 0 ? `${fmt(workOil(selectedEntry))} ฿` : '—'}
                 </strong>
-                <span className="text-slate-400 block text-[10px]">(เติมจริง {fmt(selectedEntry.oil_real)} ฿)</span>
+                {!isGuest && (
+                  <span className="text-slate-400 block text-[10px]">(เติมจริง {fmt(selectedEntry.oil_real)} ฿)</span>
+                )}
               </div>
               <div>
                 <span className="text-slate-500 dark:text-slate-400 block">จำนวนงาน & ระยะทาง:</span>
@@ -442,7 +460,7 @@ export default function AnalyticsCharts({ entries }: AnalyticsChartsProps) {
                 </strong>
               </div>
             </div>
-            {selectedEntry.note && (
+            {!isGuest && selectedEntry.note && (
               <div className="mt-1.5 text-[10px] text-slate-500 dark:text-slate-400 border-t border-emerald-200/40 dark:border-emerald-800/40 pt-1">
                 📝 หมายเหตุ: {selectedEntry.note}
               </div>

@@ -201,7 +201,7 @@ export default function HomePage() {
     return (
       <div className="flex h-screen flex-col items-center justify-center gap-3 bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-white">
         <Loader2 className="h-8 w-8 animate-spin text-emerald-600" />
-        <p className="text-sm font-semibold">กำลังเชื่อมต่อฐานข้อมูล Supabase...</p>
+        <p className="text-sm font-semibold">กำลังโหลดข้อมูล...</p>
       </div>
     );
   }
@@ -214,8 +214,8 @@ export default function HomePage() {
         setActiveTab={setActiveTab}
         isRealtime={isRealtime}
         fuelSettings={fuelSettings}
-        onOpenFuelModal={() => setIsFuelModalOpen(true)}
-        onOpenLineModal={() => setIsLineModalOpen(true)}
+        onOpenFuelModal={userRole === 'admin' ? () => setIsFuelModalOpen(true) : undefined}
+        onOpenLineModal={userRole === 'admin' ? () => setIsLineModalOpen(true) : undefined}
         darkMode={darkMode}
         setDarkMode={setDarkMode}
         userRole={userRole}
@@ -224,7 +224,7 @@ export default function HomePage() {
 
       {/* Main Content Area */}
       <main className="mx-auto max-w-7xl px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6">
-        {activeTab === 'dashboard' && <DashboardTab entries={entries} />}
+        {activeTab === 'dashboard' && <DashboardTab entries={entries} userRole={userRole} />}
         {userRole === 'admin' && (
           <div className={activeTab === 'entry' ? 'block' : 'hidden'}>
             <EntryTab
@@ -248,23 +248,26 @@ export default function HomePage() {
         {activeTab === 'monthly' && <MonthlyTab entries={entries} />}
       </main>
 
-      {/* Fuel Settings Modal */}
-      <FuelSettingsModal
-        key={`${isFuelModalOpen}-${fuelSettings.brand}-${fuelSettings.fuel_type}-${fuelSettings.rate_km_per_l}-${fuelSettings.manual_price ?? ''}`}
-        isOpen={isFuelModalOpen}
-        onClose={() => setIsFuelModalOpen(false)}
-        fuelSettings={fuelSettings}
-        onUpdated={(newSettings) => setFuelSettings(newSettings)}
-        userRole={userRole}
-      />
+      {/* Admin-only Modals */}
+      {userRole === 'admin' && (
+        <>
+          <FuelSettingsModal
+            key={`${isFuelModalOpen}-${fuelSettings.brand}-${fuelSettings.fuel_type}-${fuelSettings.rate_km_per_l}-${fuelSettings.manual_price ?? ''}`}
+            isOpen={isFuelModalOpen}
+            onClose={() => setIsFuelModalOpen(false)}
+            fuelSettings={fuelSettings}
+            onUpdated={(newSettings) => setFuelSettings(newSettings)}
+            userRole={userRole}
+          />
 
-      {/* LINE Notification Settings Modal */}
-      <LineSettingsModal
-        isOpen={isLineModalOpen}
-        onClose={() => setIsLineModalOpen(false)}
-        userRole={userRole}
-        entries={entries}
-      />
+          <LineSettingsModal
+            isOpen={isLineModalOpen}
+            onClose={() => setIsLineModalOpen(false)}
+            userRole={userRole}
+            entries={entries}
+          />
+        </>
+      )}
     </div>
   );
 }

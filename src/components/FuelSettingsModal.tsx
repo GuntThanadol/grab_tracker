@@ -42,10 +42,12 @@ export default function FuelSettingsModal({
 
   if (!isOpen || typeof document === 'undefined') return null;
 
+  const isGuest = userRole === 'guest';
   const currentPrice = manualPrice ? parseFloat(manualPrice) : (fuelSettings.last_fetched_price || 39.09);
 
   // Fetch live prices via our internal API route
   const fetchLivePrices = async () => {
+    if (isGuest) return;
     setIsFetching(true);
     setStatusMsg('🔄 กำลังดึงราคาน้ำมันล่าสุด...');
     try {
@@ -71,10 +73,8 @@ export default function FuelSettingsModal({
             last_fetched_date: dateStr,
           };
 
-          if (userRole !== 'guest') {
-            const { error } = await supabase.from('fuel_settings').upsert({ id: 1, ...updated });
-            if (error) throw error;
-          }
+          const { error } = await supabase.from('fuel_settings').upsert({ id: 1, ...updated });
+          if (error) throw error;
           onUpdated(updated);
           setStatusMsg(`✅ อัปเดตราคาสำเร็จ: ${price.toFixed(2)} บาท/ลิตร (${dateStr})`);
         } else {
@@ -134,9 +134,10 @@ export default function FuelSettingsModal({
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">สถานีบริการน้ำมัน</label>
             <select
+              disabled={isGuest}
               value={brand}
               onChange={(e) => setBrand(e.target.value as 'bcp' | 'ptt')}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-base sm:text-sm font-medium dark:border-slate-800 dark:bg-slate-800"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-base sm:text-sm font-medium dark:border-slate-800 dark:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <option value="bcp">🌿 บางจาก (Bangchak)</option>
               <option value="ptt">🔵 ปตท. (PTT Station)</option>
@@ -147,9 +148,10 @@ export default function FuelSettingsModal({
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ประเภทน้ำมัน</label>
             <select
+              disabled={isGuest}
               value={fuelType}
               onChange={(e) => setFuelType(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-base sm:text-sm font-medium dark:border-slate-800 dark:bg-slate-800"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-base sm:text-sm font-medium dark:border-slate-800 dark:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <option value="gasohol_95">แก๊สโซฮอล์ 95 (แนะนำสำหรับ Wave 125i)</option>
               <option value="gasohol_91">แก๊สโซฮอล์ 91</option>
@@ -167,9 +169,10 @@ export default function FuelSettingsModal({
               type="number"
               inputMode="decimal"
               step="any"
+              disabled={isGuest}
               value={rate}
               onChange={(e) => setRate(parseFloat(e.target.value) || 71.4)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-base sm:text-sm font-bold dark:border-slate-800 dark:bg-slate-800"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-base sm:text-sm font-bold dark:border-slate-800 dark:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed"
             />
             <small className="mt-1 block text-[11px] text-slate-400">
               Honda Wave 125i (2026) ค่ามาตรฐานจากโรงงานคือ <strong>71.4 กม./ลิตร</strong>
@@ -185,10 +188,11 @@ export default function FuelSettingsModal({
               type="number"
               inputMode="decimal"
               step="any"
+              disabled={isGuest}
               placeholder={`ราคาล่าสุด ${fuelSettings.last_fetched_price || 39.09} ฿`}
               value={manualPrice}
               onChange={(e) => setManualPrice(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-base sm:text-sm dark:border-slate-800 dark:bg-slate-800"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-base sm:text-sm dark:border-slate-800 dark:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
 
@@ -198,15 +202,17 @@ export default function FuelSettingsModal({
               <span className="text-slate-500">ราคาปัจจุบัน:</span>{' '}
               <strong className="text-emerald-600 dark:text-emerald-400">{currentPrice.toFixed(2)} ฿/ลิตร</strong>
             </div>
-            <button
-              type="button"
-              disabled={isFetching}
-              onClick={fetchLivePrices}
-              className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50 active:scale-95"
-            >
-              <RefreshCw className={`h-3 w-3 ${isFetching ? 'animate-spin' : ''}`} />
-              ดึงราคาใหม่
-            </button>
+            {!isGuest && (
+              <button
+                type="button"
+                disabled={isFetching}
+                onClick={fetchLivePrices}
+                className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50 active:scale-95"
+              >
+                <RefreshCw className={`h-3 w-3 ${isFetching ? 'animate-spin' : ''}`} />
+                ดึงราคาใหม่
+              </button>
+            )}
           </div>
 
           {statusMsg && (

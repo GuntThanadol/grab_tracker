@@ -1,16 +1,18 @@
 'use client';
 
 import React from 'react';
-import { Entry } from '@/types';
+import { Entry, UserRole } from '@/types';
 import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, formatDuration, workOil, workDistance, workHours } from '@/lib/utils';
 import { TrendingUp, Fuel, Bike, Wallet, ArrowDownRight, Clock, Award, DollarSign, CalendarCheck, PackageCheck } from 'lucide-react';
 import AnalyticsCharts from './AnalyticsCharts';
 
 interface DashboardTabProps {
   entries: Entry[];
+  userRole?: UserRole | null;
 }
 
-export default function DashboardTab({ entries }: DashboardTabProps) {
+export default function DashboardTab({ entries, userRole }: DashboardTabProps) {
+  const isGuest = userRole === 'guest';
   const workRows = entries.filter(isWorkDay);
   const totalGrab = entries.reduce((s, r) => s + (Number(r.grab) || 0), 0);
   const totalTip = entries.reduce((s, r) => s + (Number(r.tip) || 0), 0);
@@ -125,7 +127,11 @@ export default function DashboardTab({ entries }: DashboardTabProps) {
             <Fuel className="h-4 w-4 text-rose-500" />
           </div>
           <div className="mt-2 text-xl sm:text-2xl font-black text-rose-600 dark:text-rose-400">{fmt(totalOil)}</div>
-          <div className="mt-1 text-xs text-slate-400">เติมจริง {fmt(totalOilReal)} บ. (~{fmt(costPerKm)} ฿/กม.)</div>
+          <div className="mt-1 text-xs text-slate-400">
+            {isGuest
+              ? `เฉลี่ย ~${fmt(costPerKm)} ฿/กม.`
+              : `เติมจริง ${fmt(totalOilReal)} บ. (~${fmt(costPerKm)} ฿/กม.)`}
+          </div>
         </div>
 
         {/* 6. Net Profit */}
@@ -138,25 +144,29 @@ export default function DashboardTab({ entries }: DashboardTabProps) {
           <div className="mt-1 text-xs text-emerald-600/80">หักค่าน้ำมันประมาณการแล้ว</div>
         </div>
 
-        {/* 7. Credit */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-            <span>เติมเครดิต Grab</span>
-            <Wallet className="h-4 w-4 text-amber-500" />
-          </div>
-          <div className="mt-2 text-xl sm:text-2xl font-black text-slate-900 dark:text-white">{fmt(totalCredit)}</div>
-          <div className="mt-1 text-xs text-slate-400">บาท</div>
-        </div>
+        {!isGuest && (
+          <>
+            {/* 7. Credit */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+                <span>เติมเครดิต Grab</span>
+                <Wallet className="h-4 w-4 text-amber-500" />
+              </div>
+              <div className="mt-2 text-xl sm:text-2xl font-black text-slate-900 dark:text-white">{fmt(totalCredit)}</div>
+              <div className="mt-1 text-xs text-slate-400">บาท</div>
+            </div>
 
-        {/* 8. Withdraw */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-            <span>ถอนเข้ากรุงศรี</span>
-            <ArrowDownRight className="h-4 w-4 text-sky-500" />
-          </div>
-          <div className="mt-2 text-xl sm:text-2xl font-black text-sky-600 dark:text-sky-400">{fmt(totalWithdraw)}</div>
-          <div className="mt-1 text-xs text-slate-400">บาท</div>
-        </div>
+            {/* 8. Withdraw */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
+                <span>ถอนเข้ากรุงศรี</span>
+                <ArrowDownRight className="h-4 w-4 text-sky-500" />
+              </div>
+              <div className="mt-2 text-xl sm:text-2xl font-black text-sky-600 dark:text-sky-400">{fmt(totalWithdraw)}</div>
+              <div className="mt-1 text-xs text-slate-400">บาท</div>
+            </div>
+          </>
+        )}
 
         {/* 9. Hours */}
         <div
@@ -197,7 +207,7 @@ export default function DashboardTab({ entries }: DashboardTabProps) {
       </div>
 
       {/* Advanced Performance & Analytics Charts Suite */}
-      <AnalyticsCharts entries={entries} />
+      <AnalyticsCharts entries={entries} userRole={userRole} />
     </div>
   );
 }
