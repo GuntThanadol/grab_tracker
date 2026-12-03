@@ -14,7 +14,9 @@ import {
   buildMaintenanceMessage,
   buildPeriodSummaryMessage,
   commitEntryDraft,
+  formatEntryCopyTemplate,
   getLatestOdometerServer,
+  prepareEditEntryDraft,
   prepareEntryDraft,
   resolveAppUrl,
 } from '@/lib/lineBotService';
@@ -215,6 +217,68 @@ export async function POST(req: NextRequest) {
             );
             continue;
           }
+        }
+
+        if (action === 'edit_draft' || action === 'edit_entry') {
+          const targetDate = params.get('d') || todayStr;
+          const { settings } = await fetchBotSettingsServer(adminDb);
+          const pending = settings.pending_draft as ParsedEntryDraft | null | undefined;
+          let draftToEdit: ParsedEntryDraft | null = null;
+
+          if (action === 'edit_draft' && pending && pending.date === targetDate) {
+            draftToEdit = pending;
+          } else {
+            const { data: existing } = await adminDb
+              .from('entries')
+              .select('*')
+              .eq('date', targetDate)
+              .maybeSingle();
+            if (existing) {
+              const row = existing as Entry;
+              draftToEdit = {
+                date: row.date,
+                grab: Number(row.grab) || 0,
+                tip: Number(row.tip) || 0,
+                trips: row.trips !== null && row.trips !== undefined ? Number(row.trips) : null,
+                odometer: row.odometer !== null && row.odometer !== undefined ? Number(row.odometer) : null,
+                distance: row.distance !== null && row.distance !== undefined ? Number(row.distance) : null,
+                oil: Number(row.oil) || 0,
+                oil_real: Number(row.oil_real) || 0,
+                credit: Number(row.credit) || 0,
+                withdraw: Number(row.withdraw) || 0,
+                hours: row.hours !== null && row.hours !== undefined ? Number(row.hours) : null,
+                note: row.note || '',
+              };
+            } else if (pending && pending.date === targetDate) {
+              draftToEdit = pending;
+            }
+          }
+
+          if (!draftToEdit) {
+            await replyLineMessages(
+              replyToken,
+              [{ type: 'text', text: `ℹ️ ไม่พบข้อมูลวันที่ ${fmtDateSlash(targetDate)} สำหรับแก้ไขครับ` }],
+              accessToken
+            );
+            continue;
+          }
+
+          const guideMsg = {
+            type: 'text',
+            text:
+              `✏️ วิธีแก้ข้อมูลวันที่ ${fmtDateSlash(targetDate)}:\n` +
+              '• พิมพ์แก้เฉพาะช่องได้เลย เช่น:\n' +
+              `  "แก้ ${targetDate !== todayStr ? `${fmtDateSlash(targetDate)} ` : ''}ไมล์ 6763.3"\n` +
+              `  "แก้ ${targetDate !== todayStr ? `${fmtDateSlash(targetDate)} ` : ''}ทิป 20 ถอน 380"\n` +
+              '• หรือเพิ่มยอด: "เติมเครดิต 200" / "เติมน้ำมัน 120"\n' +
+              '• หรือกดค้างก๊อปข้อความด้านล่างไปแก้เลขแล้วส่งกลับได้เลยครับ 👇',
+          };
+          const copyMsg = {
+            type: 'text',
+            text: formatEntryCopyTemplate(draftToEdit, todayStr),
+          };
+          await replyLineMessages(replyToken, [guideMsg, copyMsg], accessToken);
+          continue;
         }
 
         if (action === 'reset_oil' || action === 'reset_gear') {
@@ -562,6 +626,45 @@ export async function POST(req: NextRequest) {
             ],
             accessToken
           );
+          continue;
+        }
+
+        if (cmd.kind === 'edit_entry') {
+          const editRes = await prepareEditEntryDraft(adminDb, cmd.date, cmd.patch);
+          if (!editRes.found) {
+            await replyLineMessages(
+              replyToken,
+              [
+                {
+                  type: 'text',
+                  text: `ℹ️ ยังไม่พบข้อมูลวันที่ ${fmtDateSlash(cmd.date)} ให้แก้ไขครับ กรุณาพิมพ์บันทึกยอดก่อน เช่น "371.9/14/11/6763.3/3.5"`,
+                },
+              ],
+              accessToken
+            );
+            continue;
+          }
+
+          const previewCard = generateEntryPreviewFlex(
+            editRes.prepared.draft,
+            editRes.prepared.prevOdoInfo,
+            editRes.prepared.isExistingDate,
+            editRes.prepared.confirmData
+          );
+          const replyRes = await replyLineMessages(replyToken, [previewCard], accessToken);
+          if (!replyRes.ok) {
+            console.error('Edit preview reply failed:', replyRes.status, replyRes.error);
+            await replyLineMessages(
+              replyToken,
+              [
+                {
+                  type: 'text',
+                  text: `⚠️ แสดงการ์ดพรีวิวแก้ไขไม่สำเร็จ (${replyRes.error || replyRes.status}) กรุณาลองใหม่อีกครั้งครับ`,
+                },
+              ],
+              accessToken
+            );
+          }
           continue;
         }
 

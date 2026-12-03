@@ -253,3 +253,83 @@ export async function commitEntryDraft(client: SupabaseClient, draft: ParsedEntr
 export function extractLatestOdometerFromEntry(entry: Entry): number | null {
   return odometerValue(entry);
 }
+
+/**
+ * Formats a draft or entry as a clean, copy-pasteable multi-line LINE message template.
+ */
+export function formatEntryCopyTemplate(draft: ParsedEntryDraft, todayStr: string): string {
+  const lines = ['บันทึก'];
+  if (draft.date && draft.date !== todayStr) {
+    lines.push(`วันที่ ${fmtDateSlash(draft.date)}`);
+  }
+  lines.push(
+    `ค่ารอบ ${draft.grab || 0}`,
+    `ทิป ${draft.tip || 0}`,
+    `งาน ${draft.trips || 0}`,
+    `ไมล์ ${draft.odometer || 0}`,
+    `ชม ${draft.hours || 0}`,
+    `ถอน ${draft.withdraw || 0}`,
+    `เครดิต ${draft.credit || 0}`,
+    `เติมจริง ${draft.oil_real || 0}`,
+    `โน้ต ${draft.note || ''}`
+  );
+  return lines.join('\n');
+}
+
+/**
+ * Loads an existing Supabase entry (or pending draft) for `date`, merges `patch`,
+ * recalculates distance/oil when odometer or distance is updated, and returns a preview draft.
+ */
+export async function prepareEditEntryDraft(
+  client: SupabaseClient,
+  date: string,
+  patch: Partial<ParsedEntryDraft>
+) {
+  const [{ data: existing }, { settings: botSettings }] = await Promise.all([
+    client.from('entries').select('*').eq('date', date).maybeSingle(),
+    fetchBotSettingsServer(client),
+  ]);
+
+  const pending = botSettings.pending_draft as ParsedEntryDraft | null | undefined;
+  let baseDraft: ParsedEntryDraft | null = null;
+
+  if (pending && pending.date === date) {
+    baseDraft = { ...pending };
+  } else if (existing) {
+    const row = existing as Entry;
+    baseDraft = {
+      date: row.date,
+      grab: Number(row.grab) || 0,
+      tip: Number(row.tip) || 0,
+      trips: row.trips !== null && row.trips !== undefined ? Number(row.trips) : null,
+      odometer: row.odometer !== null && row.odometer !== undefined ? Number(row.odometer) : null,
+      distance: row.distance !== null && row.distance !== undefined ? Number(row.distance) : null,
+      oil: Number(row.oil) || 0,
+      oil_real: Number(row.oil_real) || 0,
+      credit: Number(row.credit) || 0,
+      withdraw: Number(row.withdraw) || 0,
+      hours: row.hours !== null && row.hours !== undefined ? Number(row.hours) : null,
+      note: row.note || '',
+    };
+  }
+
+  if (!baseDraft) {
+    return { found: false as const };
+  }
+
+  const merged: ParsedEntryDraft = {
+    ...baseDraft,
+    ...patch,
+    date,
+  };
+
+  if (patch.odometer !== undefined && patch.distance === undefined) {
+    merged.distance = null;
+    if (patch.oil === undefined) merged.oil = null;
+  } else if (patch.distance !== undefined && patch.oil === undefined) {
+    merged.oil = null;
+  }
+
+  const prepared = await prepareEntryDraft(client, merged);
+  return { found: true as const, prepared };
+}

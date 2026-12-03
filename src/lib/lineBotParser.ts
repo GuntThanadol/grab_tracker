@@ -15,6 +15,7 @@ export type BotCommand =
   | { kind: 'add_field'; field: 'tip' | 'oil_real' | 'credit' | 'withdraw'; amount: number; date: string }
   | { kind: 'set_goal'; target: 'daily' | 'weekly_trips' | 'monthly'; value: number }
   | { kind: 'reset_maint'; target: 'engine_oil' | 'gear_oil'; odometer: number | null }
+  | { kind: 'edit_entry'; date: string; patch: Partial<ParsedEntryDraft> }
   | { kind: 'entry_draft'; draft: ParsedEntryDraft }
   | { kind: 'ask_ai'; question: string }
   | { kind: 'unknown'; raw: string };
@@ -198,7 +199,81 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
     };
   }
 
-  // 6b. Numeric Slash Shorthand: [บันทึก] [วันที่] grab/tip/trips/odo[/hours[/withdraw[/credit[/oil_real]]]] [note]
+  // 6b. Partial Edit Command (`แก้ ไมล์ 6763.3`, `แก้ไมล์ 6763.3 ถอน 380`, `แก้ไข เมื่อวาน ทิป 20`)
+  const editVerbMatch = text.match(
+    /^(?:แก้ไข|แก้|อัปเดต|อัพเดต|edit)(?:\s+|(?=(?:ค่ารอบ|ยอด|ทิป|งาน|รอบ|ไมล์|เลขไมล์|ระยะ|ระยะทาง|ค่าน้ำมัน|น้ำมัน|เติมจริง|เติมน้ำมัน|ถอน|เครดิต|เติมเครดิต|ชม|ชั่วโมง|โน้ต|หมายเหตุ|วันนี้|เมื่อวาน)))/i
+  );
+  if (editVerbMatch) {
+    let editWorking = text.slice(editVerbMatch[0].length).trim();
+    const patch: Partial<ParsedEntryDraft> = {};
+
+    const editNoteMatch = editWorking.match(/(?:โน้ต|หมายเหตุ)\s*[:：]?\s*(.*)$/i);
+    if (editNoteMatch) {
+      patch.note = editNoteMatch[1].trim();
+      editWorking = editWorking.slice(0, editNoteMatch.index).trim();
+    }
+
+    const { date: editDate, stripped: editNoDate } = parseFlexibleDateToken(editWorking, todayStr);
+    editWorking = editNoDate;
+
+    const extractPatchNum = (regex: RegExp): number | null => {
+      const m = editWorking.match(regex);
+      if (!m) return null;
+      const val = parseFloat(m[1]);
+      editWorking = editWorking.replace(m[0], ' ');
+      return Number.isFinite(val) ? val : null;
+    };
+
+    const gVal = extractPatchNum(/(?:grab|แกร็บ|ค่ารอบ|ยอด)\s*(\d+(?:\.\d+)?)/i);
+    if (gVal !== null) patch.grab = gVal;
+
+    const tVal = extractPatchNum(/(?:ทิป|tip)\s*(\d+(?:\.\d+)?)/i);
+    if (tVal !== null) patch.tip = tVal;
+
+    const trPrefix = extractPatchNum(/(?:^|\s)(?:งาน|รอบ|trips?)\s*(\d+)/i);
+    const trSuffix = trPrefix === null ? extractPatchNum(/(\d+)\s*(?:งาน|รอบ)(?=\s|$)/i) : null;
+    if (trPrefix !== null) patch.trips = Math.round(trPrefix);
+    else if (trSuffix !== null) patch.trips = Math.round(trSuffix);
+
+    const odoVal = extractPatchNum(/(?:ไมล์|เลขไมล์|odo)\s*(\d+(?:\.\d+)?)/i);
+    if (odoVal !== null) patch.odometer = Number(odoVal.toFixed(1));
+
+    const distVal =
+      extractPatchNum(/(?:ระยะ|ระยะทาง|dist)\s*(\d+(?:\.\d+)?)/i) ??
+      extractPatchNum(/(\d+(?:\.\d+)?)\s*(?:กม\.?|km)/i);
+    if (distVal !== null) patch.distance = Number(distVal.toFixed(1));
+
+    const oilRealVal = extractPatchNum(/(?:เติมจริง|เติมน้ำมัน|oil_real)\s*(\d+(?:\.\d+)?)/i);
+    if (oilRealVal !== null) patch.oil_real = oilRealVal;
+
+    const oilVal = extractPatchNum(/(?:ค่าน้ำมัน|น้ำมัน|oil)\s*(\d+(?:\.\d+)?)/i);
+    if (oilVal !== null) patch.oil = oilVal;
+
+    const wVal = extractPatchNum(/(?:ถอนเงิน|ถอน|withdraw)\s*(\d+(?:\.\d+)?)/i);
+    if (wVal !== null) patch.withdraw = wVal;
+
+    const cVal = extractPatchNum(/(?:เติมเครดิต|เครดิต|credit)\s*(\d+(?:\.\d+)?)/i);
+    if (cVal !== null) patch.credit = cVal;
+
+    const hmMatch = editWorking.match(/(\d+(?:\.\d+)?)\s*(?:ชั่วโมง|ชม\.?)(?:\s*(\d+)\s*(?:นาที|น\.?))?/i);
+    const prefixHmMatch = !hmMatch
+      ? editWorking.match(/(?:ชั่วโมง|ชม\.?)\s*(\d+(?:\.\d+)?)(?:\s*(?:นาที|น\.?))?/i)
+      : null;
+    const colonMatch = !hmMatch && !prefixHmMatch ? editWorking.match(/\b(\d{1,2}:\d{2})\b/) : null;
+    if (hmMatch) {
+      patch.hours = parseDurationInput(hmMatch[0]);
+    } else if (prefixHmMatch) {
+      patch.hours = parseDurationInput(prefixHmMatch[1]);
+    } else if (colonMatch) {
+      patch.hours = parseDurationInput(colonMatch[1]);
+    }
+
+    if (Object.keys(patch).length > 0) {
+      return { kind: 'edit_entry', date: editDate, patch };
+    }
+  }
+
+  // 6c. Numeric Slash Shorthand: [บันทึก] [วันที่] grab/tip/trips/odo[/hours[/withdraw[/credit[/oil_real]]]] [note]
   let slashSource = text.replace(/^(?:บันทึก|ส่งงาน|สรุปงาน)\s*/i, '').trim();
   let slashDate = todayStr;
   const leadingSlashDateMatch = slashSource.match(

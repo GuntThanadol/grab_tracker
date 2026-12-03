@@ -647,6 +647,19 @@ export function generateGrabFlexMessage(
   footerContents.push({
     type: 'button',
     action: {
+      type: 'postback',
+      label: '✏️ แก้ไข / เพิ่มข้อมูลนี้',
+      data: `a=edit_entry&d=${entry.date}`,
+      displayText: `✏️ แก้ไขข้อมูลวันที่ ${fmtDateSlash(entry.date)}`,
+    },
+    style: 'secondary',
+    height: 'sm',
+    margin: 'sm',
+  });
+
+  footerContents.push({
+    type: 'button',
+    action: {
       type: 'uri',
       label: '📊 เปิดดูระบบ Grab Tracker',
       uri: appUrl,
@@ -1117,6 +1130,48 @@ export function generateEntryPreviewFlex(
     rows.push(buildRow('📝 หมายเหตุ', draft.note, '#475569', '#64748b', false));
   }
 
+  const warnings: string[] = [];
+  if (!isOdoOnlyDraft) {
+    if (draft.odometer && prevOdoInfo && draft.odometer === prevOdoInfo.odometer) {
+      warnings.push(
+        `เลขไมล์ (${draft.odometer.toLocaleString('th-TH')}) เท่ากับวันก่อนหน้า (${fmtDateSlash(prevOdoInfo.date)}) — ระยะทาง 0 กม. และไม่คิดค่าน้ำมัน กรุณาตรวจสอบเลขไมล์`
+      );
+    } else if (draft.odometer && prevOdoInfo && draft.odometer < prevOdoInfo.odometer) {
+      warnings.push(
+        `เลขไมล์ (${draft.odometer.toLocaleString('th-TH')}) น้อยกว่าวันก่อนหน้า (${prevOdoInfo.odometer.toLocaleString('th-TH')} กม.) กรุณาตรวจสอบเลขไมล์`
+      );
+    } else if (!draft.odometer && !draft.distance) {
+      warnings.push('ยังไม่ได้ระบุเลขไมล์หรือระยะทาง — ค่าน้ำมันประมาณการจะเป็น 0.00 ฿');
+    }
+  }
+
+  const warningBox: Record<string, unknown>[] =
+    warnings.length > 0
+      ? [
+          {
+            type: 'box',
+            layout: 'vertical',
+            margin: 'md',
+            backgroundColor: '#fffbeb',
+            cornerRadius: '12px',
+            paddingAll: '12px',
+            borderColor: '#f59e0b',
+            borderWidth: '1px',
+            contents: [
+              { type: 'text', text: '⚠️ กรุณาตรวจสอบก่อนยืนยัน', size: 'xs', color: '#b45309', weight: 'bold' },
+              ...warnings.map((w) => ({
+                type: 'text',
+                text: `• ${w}`,
+                size: 'xs',
+                color: '#92400e',
+                wrap: true,
+                margin: 'xs',
+              })),
+            ],
+          },
+        ]
+      : [];
+
   return {
     type: 'flex',
     altText: isOdoOnlyDraft
@@ -1223,11 +1278,12 @@ export function generateEntryPreviewFlex(
             borderWidth: '1px',
             contents: rows,
           },
+          ...warningBox,
         ],
       },
       footer: {
         type: 'box',
-        layout: 'horizontal',
+        layout: 'vertical',
         spacing: 'sm',
         backgroundColor: '#f8fafc',
         paddingStart: '18px',
@@ -1235,29 +1291,47 @@ export function generateEntryPreviewFlex(
         paddingBottom: '16px',
         contents: [
           {
-            type: 'button',
-            action: {
-              type: 'postback',
-              label: '❌ ยกเลิก',
-              data: 'a=cancel',
-              displayText: '❌ ยกเลิกการบันทึก',
-            },
-            style: 'secondary',
-            height: 'sm',
-            flex: 2,
+            type: 'box',
+            layout: 'horizontal',
+            spacing: 'sm',
+            contents: [
+              {
+                type: 'button',
+                action: {
+                  type: 'postback',
+                  label: '❌ ยกเลิก',
+                  data: 'a=cancel',
+                  displayText: '❌ ยกเลิกการบันทึก',
+                },
+                style: 'secondary',
+                height: 'sm',
+                flex: 2,
+              },
+              {
+                type: 'button',
+                action: {
+                  type: 'postback',
+                  label: '✅ ยืนยันบันทึก',
+                  data: confirmPostbackData,
+                  displayText: '✅ ยืนยันบันทึกข้อมูล',
+                },
+                style: 'primary',
+                color: '#00b14f',
+                height: 'sm',
+                flex: 3,
+              },
+            ],
           },
           {
             type: 'button',
             action: {
               type: 'postback',
-              label: '✅ ยืนยันบันทึก',
-              data: confirmPostbackData,
-              displayText: '✅ ยืนยันบันทึกข้อมูล',
+              label: '✏️ แก้ไขข้อมูลนี้',
+              data: `a=edit_draft&d=${draft.date}`,
+              displayText: '✏️ แก้ไขข้อมูลก่อนบันทึก',
             },
-            style: 'primary',
-            color: '#00b14f',
+            style: 'secondary',
             height: 'sm',
-            flex: 3,
           },
         ],
       },
@@ -1740,7 +1814,7 @@ export function generateHelpFlex(appUrl = DEFAULT_APP_URL) {
               { type: 'text', text: '⚡ คำสั่งลัดเพิ่มยอด & ตั้งเป้า', size: 'xs', weight: 'bold', color: '#7c3aed' },
               {
                 type: 'text',
-                text: '• "เติมเครดิต 200" — บวกเติมเครดิต Grab\n• "เติมน้ำมัน 120" — บวกเติมน้ำมันจริง\n• "+ทิป 25" / "ถอน 350" — บวกทิป / ยอดถอน\n• "ตั้งเป้าวัน 500" / "ตั้งเป้างาน 50" / "ถ่ายน้ำมันเครื่อง"',
+                text: '• "แก้ ไมล์ 6763.3" / "แก้ ถอน 380 โน้ต อินพิเศษ"\n• "เติมเครดิต 200" / "เติมน้ำมัน 120"\n• "+ทิป 25" / "ถอน 350" — บวกทิป / ยอดถอน\n• "ตั้งเป้าวัน 500" / "ตั้งเป้างาน 50" / "ถ่ายน้ำมันเครื่อง"',
                 size: 'xs',
                 color: '#334155',
                 wrap: true,
