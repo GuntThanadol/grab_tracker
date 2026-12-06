@@ -175,6 +175,56 @@ export async function fetchFuelSettingsServer(client: SupabaseClient): Promise<F
   }
 }
 
+export interface AutoRestDayResult {
+  created: boolean;
+  skipped: boolean;
+  entry?: Entry;
+  error?: string;
+}
+
+async function upsertEntryWithFallback(
+  client: SupabaseClient,
+  cleanPayload: Record<string, unknown>,
+  trips: number | null,
+  odometer: number | null,
+  ignoreDuplicates: boolean
+): Promise<{ data: Entry | null; error?: string }> {
+  const options = ignoreDuplicates
+    ? { onConflict: 'date', ignoreDuplicates: true }
+    : { onConflict: 'date' };
+
+  const execute = async (row: Record<string, unknown>) => {
+    const query = client.from('entries').upsert(row, options).select('*');
+    return ignoreDuplicates ? query.maybeSingle() : query.single();
+  };
+
+  const withTrips = { ...cleanPayload, trips };
+  const full = { ...withTrips, odometer };
+
+  const { data, error } = await execute(full);
+  if (!error) {
+    return { data: (data as Entry | null) ?? null };
+  }
+
+  const msg = (error.message || '').toLowerCase();
+  if (msg.includes('odometer') && !msg.includes('trips')) {
+    const { data: retryData, error: retryErr } = await execute(withTrips);
+    if (!retryErr) {
+      return { data: (retryData as Entry | null) ?? null };
+    }
+  }
+
+  if (msg.includes('trips') || msg.includes('odometer')) {
+    const { data: baseData, error: baseErr } = await execute(cleanPayload);
+    if (!baseErr) {
+      return { data: (baseData as Entry | null) ?? null };
+    }
+    return { data: null, error: baseErr.message || error.message };
+  }
+
+  return { data: null, error: error.message || 'ไม่สามารถบันทึกข้อมูลได้' };
+}
+
 /**
  * Upserts a daily entry by date with column fallback for older schemas missing `trips` or `odometer`.
  */
@@ -197,40 +247,70 @@ export async function upsertEntryServer(
     updated_at: new Date().toISOString(),
   };
 
-  const withTrips = { ...cleanPayload, trips: payload.trips ?? null };
-  const full = { ...withTrips, odometer: payload.odometer ?? null };
-
-  const { data, error } = await client
-    .from('entries')
-    .upsert(full, { onConflict: 'date' })
-    .select('*')
-    .single();
+  const { data, error } = await upsertEntryWithFallback(
+    client,
+    cleanPayload,
+    payload.trips ?? null,
+    payload.odometer ?? null,
+    false
+  );
 
   if (!error && data) {
-    return { entry: data as Entry };
+    return { entry: data };
   }
 
-  const msg = (error?.message || '').toLowerCase();
-  if (msg.includes('odometer') && !msg.includes('trips')) {
-    const { data: retryData, error: retryErr } = await client
-      .from('entries')
-      .upsert(withTrips, { onConflict: 'date' })
-      .select('*')
-      .single();
-    if (!retryErr && retryData) return { entry: retryData as Entry };
+  return { entry: payload, error: error || 'ไม่สามารถบันทึกข้อมูลได้' };
+}
+
+/**
+ * Creates a blank non-working-day entry for `dateStr` if no entry exists yet.
+ * Never overwrites an existing entry for that date.
+ */
+export async function ensureAutoRestDayEntryServer(
+  client: SupabaseClient,
+  dateStr: string
+): Promise<AutoRestDayResult> {
+  const { data: existing, error: existingErr } = await client
+    .from('entries')
+    .select('*')
+    .eq('date', dateStr)
+    .maybeSingle();
+
+  if (existingErr) {
+    return { created: false, skipped: false, error: existingErr.message };
   }
 
-  if (msg.includes('trips') || msg.includes('odometer')) {
-    const { data: baseData, error: baseErr } = await client
-      .from('entries')
-      .upsert(cleanPayload, { onConflict: 'date' })
-      .select('*')
-      .single();
-    if (!baseErr && baseData) return { entry: baseData as Entry };
-    return { entry: payload, error: baseErr?.message || error?.message };
+  if (existing) {
+    return { created: false, skipped: true, entry: existing as Entry };
   }
 
-  return { entry: payload, error: error?.message || 'ไม่สามารถบันทึกข้อมูลได้' };
+  const nowIso = new Date().toISOString();
+  const cleanPayload: Record<string, unknown> = {
+    id: `${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
+    date: dateStr,
+    grab: 0,
+    tip: 0,
+    distance: null,
+    oil: 0,
+    oil_real: 0,
+    credit: 0,
+    withdraw: 0,
+    hours: null,
+    note: '',
+    updated_at: nowIso,
+  };
+
+  const { data, error } = await upsertEntryWithFallback(client, cleanPayload, null, null, true);
+
+  if (error) {
+    return { created: false, skipped: false, error };
+  }
+
+  if (data) {
+    return { created: true, skipped: false, entry: data };
+  }
+
+  return { created: false, skipped: true };
 }
 
 /**
