@@ -309,16 +309,31 @@ export function EditEntryModal({
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ถอนเข้ากรุงศรี (บาท)</label>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="any"
-              value={editingEntry.withdraw}
-              onChange={(e) => onChange({ ...editingEntry, withdraw: parseFloat(e.target.value) || 0 })}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base sm:text-sm dark:border-slate-800 dark:bg-slate-800"
-            />
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">เติมเครดิต Grab (บาท)</label>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min="0"
+                value={editingEntry.credit ?? 0}
+                onChange={(e) => onChange({ ...editingEntry, credit: parseFloat(e.target.value) || 0 })}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base sm:text-sm font-semibold dark:border-slate-800 dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ถอนเข้ากรุงศรี (บาท)</label>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min="0"
+                value={editingEntry.withdraw ?? 0}
+                onChange={(e) => onChange({ ...editingEntry, withdraw: parseFloat(e.target.value) || 0 })}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base sm:text-sm font-semibold dark:border-slate-800 dark:bg-slate-800"
+              />
+            </div>
           </div>
 
           <DurationInput
