@@ -18,7 +18,7 @@ interface HistoryTabProps {
 }
 
 type TypeFilter = 'all' | 'work' | 'rest';
-type TipFilter = 'all' | 'has_tip' | 'has_hand_tip' | 'has_system_tip' | 'no_tip';
+type TipFilter = 'all' | 'has_tip' | 'has_hand_tip' | 'has_system_tip' | 'has_both_tips' | 'no_tip';
 type IncFilter = 'all' | 'any' | 'special' | 'gem' | 'both' | 'none';
 
 // Helpers to detect incentives in note
@@ -115,6 +115,8 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
       list = list.filter((r) => (Number(r.tip) || 0) > 0);
     } else if (tipFilter === 'has_system_tip') {
       list = list.filter((r) => tipSystemValue(r) > 0);
+    } else if (tipFilter === 'has_both_tips') {
+      list = list.filter((r) => (Number(r.tip) || 0) > 0 && tipSystemValue(r) > 0);
     } else if (tipFilter === 'no_tip') {
       list = list.filter((r) => (Number(r.tip) || 0) <= 0 && tipSystemValue(r) <= 0);
     }
@@ -186,9 +188,11 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
         case 'trips_desc':
           return tripsCount(b) - tripsCount(a);
         case 'tip_desc':
-          return totalTipValue(b) - totalTipValue(a);
+          return (totalTipValue(b) - totalTipValue(a)) || b.date.localeCompare(a.date);
+        case 'tip_hand_desc':
+          return ((Number(b.tip) || 0) - (Number(a.tip) || 0)) || b.date.localeCompare(a.date);
         case 'tip_system_desc':
-          return tipSystemValue(b) - tipSystemValue(a);
+          return (tipSystemValue(b) - tipSystemValue(a)) || b.date.localeCompare(a.date);
         case 'distance_desc':
           return workDistance(b) - workDistance(a);
         case 'hours_desc':
@@ -236,6 +240,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
     const sumGrab = filteredEntries.reduce((s, r) => s + (Number(r.grab) || 0), 0);
     const sumTip = filteredEntries.reduce((s, r) => s + (Number(r.tip) || 0), 0);
     const sumTipSystem = filteredEntries.reduce((s, r) => s + tipSystemValue(r), 0);
+    const sumTotalTip = sumTip + sumTipSystem;
     const sumIncome = filteredEntries.reduce((s, r) => s + income(r), 0);
     const sumTrips = filteredEntries.reduce((s, r) => s + tripsCount(r), 0);
     const sumProfit = filteredEntries.reduce((s, r) => s + profit(r), 0);
@@ -252,6 +257,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
       sumGrab,
       sumTip,
       sumTipSystem,
+      sumTotalTip,
       sumIncome,
       sumTrips,
       sumProfit,
@@ -605,6 +611,28 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
               <span>{tipFilter === 'has_tip' ? '✓ มีทิป' : '🎁 มีทิป'}</span>
             </button>
 
+            <button
+              onClick={() => setTipFilter(tipFilter === 'has_hand_tip' ? 'all' : 'has_hand_tip')}
+              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition active:scale-95 border ${
+                tipFilter === 'has_hand_tip'
+                  ? 'bg-amber-500 text-white border-amber-600 shadow-sm font-bold dark:bg-amber-500 dark:text-slate-950'
+                  : 'border-amber-200/80 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/60'
+              }`}
+            >
+              <span>{tipFilter === 'has_hand_tip' ? '✓ ทิปมือ' : '👋 ทิปมือ'}</span>
+            </button>
+
+            <button
+              onClick={() => setTipFilter(tipFilter === 'has_system_tip' ? 'all' : 'has_system_tip')}
+              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition active:scale-95 border ${
+                tipFilter === 'has_system_tip'
+                  ? 'bg-sky-600 text-white border-sky-700 shadow-sm font-bold dark:bg-sky-500 dark:text-slate-950'
+                  : 'border-sky-200/80 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-900/50 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-900/60'
+              }`}
+            >
+              <span>{tipFilter === 'has_system_tip' ? '✓ ทิประบบ' : '📱 ทิประบบ'}</span>
+            </button>
+
             {!isGuest && (
               <>
                 <button
@@ -670,6 +698,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
               <option value="has_tip">🎁 มีทิป (มือ/ระบบ)</option>
               <option value="has_hand_tip">👋 เฉพาะ Tip มือ</option>
               <option value="has_system_tip">📱 เฉพาะทิประบบ</option>
+              <option value="has_both_tips">✨ ได้ทั้งมือ + ระบบ</option>
               <option value="no_tip">⚪ ไม่ได้ทิป</option>
             </select>
           </div>
@@ -725,7 +754,8 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
               <option value="profit_asc">💰 กำไรสุทธิ: น้อยสุด</option>
               <option value="income_desc">📈 รายได้รวม: มากสุด</option>
               <option value="trips_desc">🛵 จำนวนงาน: มากสุด</option>
-              <option value="tip_desc">🎁 ทิป: มากสุด</option>
+              <option value="tip_desc">🎁 รวมทิปทั้งหมด: มากสุด</option>
+              <option value="tip_hand_desc">👋 Tip มือ: มากสุด</option>
               <option value="tip_system_desc">📱 ทิประบบ: มากสุด</option>
               <option value="distance_desc">🛵 ระยะทาง: มากสุด</option>
               <option value="hours_desc">⏱️ ชม.ขับ: มากสุด</option>
@@ -788,6 +818,14 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
               </span>
             </>
           )}
+          {filterStats.sumTotalTip > 0 && (
+            <>
+              <span>•</span>
+              <span className="inline-flex items-center gap-1 text-orange-700 dark:text-orange-400 font-bold font-mono">
+                <span>✨ รวมทิป {fmt(filterStats.sumTotalTip)} ฿</span>
+              </span>
+            </>
+          )}
           {!isGuest && filterStats.incCount > 0 && (
             <>
               <span>•</span>
@@ -832,6 +870,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                 <th className="px-3 py-3 text-right">Grab (฿)</th>
                 <th className="px-3 py-3 text-right">Tip มือ (฿)</th>
                 <th className="px-3 py-3 text-right text-sky-600 dark:text-sky-400">ทิประบบ (฿)</th>
+                <th className="px-3 py-3 text-right text-orange-600 dark:text-orange-400">รวมทิป (฿)</th>
                 <th className="px-3 py-3 text-right font-bold text-emerald-600 dark:text-emerald-400">รวม (฿)</th>
                 <th className="px-3 py-3 text-right">ระยะทาง (กม.)</th>
                 <th className="px-3 py-3 text-right text-rose-500">น้ำมัน (฿)</th>
@@ -851,7 +890,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredEntries.length === 0 ? (
                 <tr>
-                  <td colSpan={isGuest ? 10 : 15} className="py-12 text-center text-slate-400">
+                  <td colSpan={isGuest ? 11 : 16} className="py-12 text-center text-slate-400">
                     ไม่พบรายการข้อมูลตามตัวกรอง
                   </td>
                 </tr>
@@ -906,6 +945,16 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                           <span className="inline-flex items-center justify-end gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-xs font-bold text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 font-mono">
                             <span>📱</span>
                             <span>{fmt(tipSystemValue(r))}</span>
+                          </span>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right font-medium">
+                        {totalTipValue(r) > 0 ? (
+                          <span className="inline-flex items-center justify-end gap-1 rounded-md bg-orange-50 px-2 py-0.5 text-xs font-bold text-orange-700 dark:bg-orange-950/60 dark:text-orange-300 font-mono">
+                            <span>✨</span>
+                            <span>{fmt(totalTipValue(r))}</span>
                           </span>
                         ) : (
                           <span className="text-slate-300">—</span>

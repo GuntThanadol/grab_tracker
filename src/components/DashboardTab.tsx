@@ -17,6 +17,7 @@ export default function DashboardTab({ entries, userRole }: DashboardTabProps) {
   const totalGrab = entries.reduce((s, r) => s + (Number(r.grab) || 0), 0);
   const totalTip = entries.reduce((s, r) => s + (Number(r.tip) || 0), 0);
   const totalTipSystem = entries.reduce((s, r) => s + tipSystemValue(r), 0);
+  const totalAllTips = totalTip + totalTipSystem;
   const totalIncome = entries.reduce((s, r) => s + income(r), 0);
   const totalTrips = entries.reduce((s, r) => s + tripsCount(r), 0);
   const totalOil = entries.reduce((s, r) => s + workOil(r), 0);
@@ -97,6 +98,18 @@ export default function DashboardTab({ entries, userRole }: DashboardTabProps) {
           </div>
           <div className="mt-2 text-xl sm:text-2xl font-black text-sky-600 dark:text-sky-400">{fmt(totalTipSystem)}</div>
           <div className="mt-1 text-xs text-sky-600/80 dark:text-sky-400/80">บาท (ทิปในแอป Grab)</div>
+        </div>
+
+        {/* 2c. Total All Tips */}
+        <div className="rounded-xl border border-orange-200 bg-orange-50/40 p-4 shadow-sm dark:border-orange-900/50 dark:bg-orange-950/20">
+          <div className="flex items-center justify-between text-xs font-medium text-orange-800 dark:text-orange-300">
+            <span>รวมทิปทั้งหมด</span>
+            <span className="text-orange-600 dark:text-orange-400 font-bold">✨ รวมทิป</span>
+          </div>
+          <div className="mt-2 text-xl sm:text-2xl font-black text-orange-600 dark:text-orange-400">{fmt(totalAllTips)}</div>
+          <div className="mt-1 text-xs text-orange-600/80 dark:text-orange-400/80">
+            มือ {fmt(totalTip)} + ระบบ {fmt(totalTipSystem)} ฿
+          </div>
         </div>
 
         {/* 3. Total Income */}

@@ -1,6 +1,6 @@
 import * as XLSX from '@e965/xlsx';
 import { Entry, FuelSettings } from '@/types';
-import { income, profit, tripsCount, tipSystemValue, odometerValue, parseDurationInput, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
+import { income, profit, tripsCount, tipSystemValue, totalTipValue, odometerValue, parseDurationInput, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
 
 type CellValue = string | number | boolean | null | undefined;
 
@@ -12,6 +12,7 @@ export function exportEntriesToExcel(entries: Entry[]): void {
       'รายได้ Grab (บาท)',
       'Tip มือ (บาท)',
       'ทิประบบ (บาท)',
+      'รวมทิปทั้งหมด (บาท)',
       'รายได้รวม (บาท)',
       'เลขไมล์หน้าปัด (กม.)',
       'ระยะทาง (กม.)',
@@ -29,6 +30,7 @@ export function exportEntriesToExcel(entries: Entry[]): void {
       Number(r.grab) || 0,
       Number(r.tip) || 0,
       tipSystemValue(r),
+      totalTipValue(r),
       income(r),
       odometerValue(r) ?? '',
       workDistance(r) || '',
@@ -92,21 +94,26 @@ export function parseExcelBuffer(
   const headerRow = firstDataRowIdx > 0 ? rawRows[firstDataRowIdx - 1] : [];
   const headers = (headerRow || []).map((h) => (h ? String(h).toLowerCase() : ''));
 
-  const colOf = (kws: string[]) => {
+  const colOf = (kws: string[], exclude?: (h: string) => boolean) => {
     for (const kw of kws) {
-      const i = headers.findIndex((h) => h.includes(kw.toLowerCase()));
+      const i = headers.findIndex((h) => !(exclude?.(h)) && h.includes(kw.toLowerCase()));
       if (i >= 0) return i;
     }
     return -1;
   };
 
   const hasHeaderRow = headers.some((h) => h.length > 0);
+  const isTotalTipHeader = (h: string) =>
+    h.includes('รวมทิป') || h.includes('total tip') || h.includes('total_tip');
   const cTrips = colOf(['จำนวนงาน', 'trips']);
   const cGrab = colOf(['grab', 'แกร็บ']) >= 0 ? colOf(['grab', 'แกร็บ']) : 1;
-  const cTipSystem = colOf(['ทิประบบ', 'tip_system', 'system tip', 'ทิปแอป']);
-  const cTipHand = colOf(['tip มือ', 'ทิปมือ']);
+  const cTipSystem = colOf(['ทิประบบ', 'tip_system', 'system tip', 'ทิปแอป'], isTotalTipHeader);
+  const cTipHand = colOf(['tip มือ', 'ทิปมือ'], isTotalTipHeader);
   const cTipFallback = headers.findIndex(
-    (h, idx) => idx !== cTipSystem && (h.includes('tip') || h.includes('ทิป'))
+    (h, idx) =>
+      idx !== cTipSystem &&
+      !isTotalTipHeader(h) &&
+      (h.includes('tip') || h.includes('ทิป'))
   );
   const cTip =
     cTipHand >= 0
