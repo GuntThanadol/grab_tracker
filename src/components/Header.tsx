@@ -38,11 +38,7 @@ export default function Header({
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 bg-white/90 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 shadow-sm transition-colors">
-      <div
-        className={`mx-auto px-3 sm:px-5 lg:px-6 transition-[max-width] duration-200 ${
-          activeTab === 'history' ? 'max-w-[1600px]' : 'max-w-7xl'
-        }`}
-      >
+      <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8">
         <div className="flex h-14 sm:h-16 items-center justify-between gap-2 sm:gap-4">
           
           {/* Brand Logo & Realtime indicator */}
