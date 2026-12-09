@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Entry, FuelSettings, UserRole } from '@/types';
 import { supabase } from '@/lib/supabase';
 import { getAuthorizationHeaders } from '@/lib/auth';
-import { fmt, fmtInt, fmtDateSlash, fmtDateTh, isWorkDay, income, profit, tripsCount, setLocalCustomTrip, odometerValue, setLocalCustomOdometer, TH_MONTHS, formatDuration, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
+import { fmt, fmtInt, fmtDateSlash, fmtDateTh, isWorkDay, income, profit, tripsCount, tipSystemValue, totalTipValue, setLocalCustomTrip, odometerValue, setLocalCustomOdometer, TH_MONTHS, formatDuration, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
 import { exportEntriesToExcel, parseExcelBuffer } from '@/lib/excel';
 import { Search, Edit2, Trash2, Loader2, Send, Calendar, Gift, RotateCcw, Lock } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -18,7 +18,7 @@ interface HistoryTabProps {
 }
 
 type TypeFilter = 'all' | 'work' | 'rest';
-type TipFilter = 'all' | 'has_tip' | 'no_tip';
+type TipFilter = 'all' | 'has_tip' | 'has_hand_tip' | 'has_system_tip' | 'no_tip';
 type IncFilter = 'all' | 'any' | 'special' | 'gem' | 'both' | 'none';
 
 // Helpers to detect incentives in note
@@ -110,9 +110,13 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
 
     // Tip Filter
     if (tipFilter === 'has_tip') {
+      list = list.filter((r) => (Number(r.tip) || 0) > 0 || tipSystemValue(r) > 0);
+    } else if (tipFilter === 'has_hand_tip') {
       list = list.filter((r) => (Number(r.tip) || 0) > 0);
+    } else if (tipFilter === 'has_system_tip') {
+      list = list.filter((r) => tipSystemValue(r) > 0);
     } else if (tipFilter === 'no_tip') {
-      list = list.filter((r) => (Number(r.tip) || 0) <= 0);
+      list = list.filter((r) => (Number(r.tip) || 0) <= 0 && tipSystemValue(r) <= 0);
     }
 
     // Incentive Filter (อินพิเศษ / อินเพชร)
@@ -182,7 +186,9 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
         case 'trips_desc':
           return tripsCount(b) - tripsCount(a);
         case 'tip_desc':
-          return (Number(b.tip) || 0) - (Number(a.tip) || 0);
+          return totalTipValue(b) - totalTipValue(a);
+        case 'tip_system_desc':
+          return tipSystemValue(b) - tipSystemValue(a);
         case 'distance_desc':
           return workDistance(b) - workDistance(a);
         case 'hours_desc':
@@ -229,6 +235,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
     const restCount = filteredEntries.length - workCount;
     const sumGrab = filteredEntries.reduce((s, r) => s + (Number(r.grab) || 0), 0);
     const sumTip = filteredEntries.reduce((s, r) => s + (Number(r.tip) || 0), 0);
+    const sumTipSystem = filteredEntries.reduce((s, r) => s + tipSystemValue(r), 0);
     const sumIncome = filteredEntries.reduce((s, r) => s + income(r), 0);
     const sumTrips = filteredEntries.reduce((s, r) => s + tripsCount(r), 0);
     const sumProfit = filteredEntries.reduce((s, r) => s + profit(r), 0);
@@ -244,6 +251,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
       restCount,
       sumGrab,
       sumTip,
+      sumTipSystem,
       sumIncome,
       sumTrips,
       sumProfit,
@@ -276,6 +284,21 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
     }
   };
 
+  const runWithOptionalColumnFallback = async (
+    execute: (colsToStrip: Set<string>) => Promise<{ error: { message?: string } | null }>
+  ) => {
+    const optionalCols = ['tip_system', 'trips', 'odometer'] as const;
+    const stripped = new Set<string>();
+    for (let attempt = 0; attempt <= optionalCols.length; attempt++) {
+      const { error } = await execute(stripped);
+      if (!error) return;
+      const msg = (error.message || '').toLowerCase();
+      const newlyMissing = optionalCols.filter((col) => !stripped.has(col) && msg.includes(col));
+      if (newlyMissing.length === 0) throw error;
+      newlyMissing.forEach((col) => stripped.add(col));
+    }
+  };
+
   // Save Edit Action
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -284,19 +307,22 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
     setEditLoading(true);
     const parsedTrips = editingEntry.trips ? Math.round(Number(editingEntry.trips)) : null;
     const parsedOdo = editingEntry.odometer ? parseFloat(Number(editingEntry.odometer).toFixed(1)) : null;
+    const tipSystemVal = Number(editingEntry.tip_system) || 0;
     setLocalCustomTrip(editingEntry.date, parsedTrips);
     setLocalCustomOdometer(editingEntry.date, parsedOdo);
 
     const hasWork =
       (Number(editingEntry.grab) || 0) > 0 ||
       (Number(editingEntry.tip) || 0) > 0 ||
+      tipSystemVal > 0 ||
       (parsedTrips !== null && parsedTrips > 0);
     const odoOnly = !hasWork && parsedOdo !== null && parsedOdo > 0;
 
-    const baseUpdate = {
+    const fullUpdate: Record<string, unknown> = {
       date: editingEntry.date,
       grab: Number(editingEntry.grab) || 0,
       tip: Number(editingEntry.tip) || 0,
+      tip_system: odoOnly ? 0 : tipSystemVal,
       distance: odoOnly ? null : editingEntry.distance ? Number(editingEntry.distance) : null,
       oil: odoOnly ? 0 : Number(editingEntry.oil) || 0,
       oil_real: Number(editingEntry.oil_real) || 0,
@@ -304,43 +330,17 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
       withdraw: Number(editingEntry.withdraw) || 0,
       hours: odoOnly ? null : editingEntry.hours ? Number(Number(editingEntry.hours).toFixed(2)) : null,
       note: editingEntry.note || '',
+      trips: parsedTrips,
+      odometer: parsedOdo,
       updated_at: new Date().toISOString(),
     };
 
     try {
-      const { error } = await supabase
-        .from('entries')
-        .update({ ...baseUpdate, trips: parsedTrips, odometer: parsedOdo })
-        .eq('id', editingEntry.id);
-
-      if (error) {
-        const msg = (error.message || '').toLowerCase();
-        if (msg.includes('odometer') && !msg.includes('trips')) {
-          const { error: retryTripsErr } = await supabase
-            .from('entries')
-            .update({ ...baseUpdate, trips: parsedTrips })
-            .eq('id', editingEntry.id);
-          if (retryTripsErr) {
-            if ((retryTripsErr.message || '').toLowerCase().includes('trips')) {
-              const { error: fallbackErr } = await supabase
-                .from('entries')
-                .update(baseUpdate)
-                .eq('id', editingEntry.id);
-              if (fallbackErr) throw fallbackErr;
-            } else {
-              throw retryTripsErr;
-            }
-          }
-        } else if (msg.includes('trips') || msg.includes('odometer')) {
-          const { error: fallbackErr } = await supabase
-            .from('entries')
-            .update(baseUpdate)
-            .eq('id', editingEntry.id);
-          if (fallbackErr) throw fallbackErr;
-        } else {
-          throw error;
-        }
-      }
+      await runWithOptionalColumnFallback(async (stripped) => {
+        const payload = { ...fullUpdate };
+        stripped.forEach((col) => delete payload[col]);
+        return supabase.from('entries').update(payload).eq('id', editingEntry.id);
+      });
       setEditingEntry(null);
       onRefresh();
     } catch (err: unknown) {
@@ -416,20 +416,16 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
             setLocalCustomTrip(row.date, Number(row.trips) || null);
           }
         });
-        const { error } = await supabase.from('entries').upsert(chunk, { onConflict: 'date' });
-        if (error) {
-          if (error.message && error.message.toLowerCase().includes('trips')) {
-            const strippedChunk = chunk.map((row) => {
-              const copy = { ...row };
-              delete copy.trips;
-              return copy;
-            });
-            const { error: fallbackErr } = await supabase.from('entries').upsert(strippedChunk, { onConflict: 'date' });
-            if (fallbackErr) throw fallbackErr;
-          } else {
-            throw error;
-          }
-        }
+        await runWithOptionalColumnFallback(async (stripped) => {
+          const rows = stripped.size === 0
+            ? chunk
+            : chunk.map((row) => {
+                const copy: Record<string, unknown> = { ...row };
+                stripped.forEach((col) => delete copy[col]);
+                return copy;
+              });
+          return supabase.from('entries').upsert(rows, { onConflict: 'date' });
+        });
       }
 
       const count = pendingImport.length;
@@ -671,8 +667,10 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-800 dark:bg-slate-800 dark:text-slate-200"
             >
               <option value="all">🎁 ทิปทั้งหมด</option>
-              <option value="has_tip">🎁 เฉพาะวันที่ได้ทิป</option>
-              <option value="no_tip">⚪ เฉพาะวันที่ไม่ได้ทิป</option>
+              <option value="has_tip">🎁 มีทิป (มือ/ระบบ)</option>
+              <option value="has_hand_tip">👋 เฉพาะ Tip มือ</option>
+              <option value="has_system_tip">📱 เฉพาะทิประบบ</option>
+              <option value="no_tip">⚪ ไม่ได้ทิป</option>
             </select>
           </div>
 
@@ -728,6 +726,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
               <option value="income_desc">📈 รายได้รวม: มากสุด</option>
               <option value="trips_desc">🛵 จำนวนงาน: มากสุด</option>
               <option value="tip_desc">🎁 ทิป: มากสุด</option>
+              <option value="tip_system_desc">📱 ทิประบบ: มากสุด</option>
               <option value="distance_desc">🛵 ระยะทาง: มากสุด</option>
               <option value="hours_desc">⏱️ ชม.ขับ: มากสุด</option>
             </select>
@@ -777,7 +776,15 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
             <>
               <span>•</span>
               <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-bold font-mono">
-                <span>🎁 ทิป {fmt(filterStats.sumTip)} ฿</span>
+                <span>🎁 ทิปมือ {fmt(filterStats.sumTip)} ฿</span>
+              </span>
+            </>
+          )}
+          {filterStats.sumTipSystem > 0 && (
+            <>
+              <span>•</span>
+              <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-400 font-bold font-mono">
+                <span>📱 ทิประบบ {fmt(filterStats.sumTipSystem)} ฿</span>
               </span>
             </>
           )}
@@ -823,7 +830,8 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                 <th className="sticky left-0 z-20 bg-slate-100 dark:bg-slate-800 px-3.5 py-3 shadow-[1px_0_0_0_#e2e8f0] dark:shadow-[1px_0_0_0_#334155]">วันที่</th>
                 <th className="px-3 py-3 text-right text-violet-600 dark:text-violet-400">จำนวนงาน</th>
                 <th className="px-3 py-3 text-right">Grab (฿)</th>
-                <th className="px-3 py-3 text-right">Tip (฿)</th>
+                <th className="px-3 py-3 text-right">Tip มือ (฿)</th>
+                <th className="px-3 py-3 text-right text-sky-600 dark:text-sky-400">ทิประบบ (฿)</th>
                 <th className="px-3 py-3 text-right font-bold text-emerald-600 dark:text-emerald-400">รวม (฿)</th>
                 <th className="px-3 py-3 text-right">ระยะทาง (กม.)</th>
                 <th className="px-3 py-3 text-right text-rose-500">น้ำมัน (฿)</th>
@@ -843,7 +851,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredEntries.length === 0 ? (
                 <tr>
-                  <td colSpan={isGuest ? 9 : 14} className="py-12 text-center text-slate-400">
+                  <td colSpan={isGuest ? 10 : 15} className="py-12 text-center text-slate-400">
                     ไม่พบรายการข้อมูลตามตัวกรอง
                   </td>
                 </tr>
@@ -888,6 +896,16 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                           <span className="inline-flex items-center justify-end gap-1 font-bold text-amber-600 dark:text-amber-400 font-mono">
                             <span className="text-xs">🎁</span>
                             <span>{fmt(r.tip)}</span>
+                          </span>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right font-medium">
+                        {tipSystemValue(r) > 0 ? (
+                          <span className="inline-flex items-center justify-end gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-xs font-bold text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 font-mono">
+                            <span>📱</span>
+                            <span>{fmt(tipSystemValue(r))}</span>
                           </span>
                         ) : (
                           <span className="text-slate-300">—</span>
@@ -1006,6 +1024,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                               onClick={() =>
                                 setEditingEntry({
                                   ...r,
+                                  tip_system: Number(r.tip_system) || 0,
                                   trips: tCount > 0 ? tCount : null,
                                   odometer: odoVal,
                                   ...(isOdoOnly ? { distance: null, oil: 0, hours: null } : {}),

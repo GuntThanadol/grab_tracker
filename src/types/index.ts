@@ -3,6 +3,7 @@ export interface Entry {
   date: string;
   grab: number;
   tip: number;
+  tip_system?: number | null;
   trips?: number | null;
   odometer?: number | null;
   distance: number | null;

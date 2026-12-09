@@ -6,6 +6,7 @@ import {
   fmtDateTh,
   income,
   profit,
+  tipSystemValue,
   tripsCount,
   odometerValue,
   formatDuration,
@@ -31,6 +32,7 @@ export interface ParsedEntryDraft {
   date: string;
   grab: number;
   tip: number;
+  tip_system: number;
   trips: number | null;
   odometer: number | null;
   distance: number | null;
@@ -384,6 +386,7 @@ export function generateGrabFlexMessage(
     buildRow('📦 จำนวนงานที่วิ่ง', trips > 0 ? `${trips} งาน` : '—', '#6d28d9'),
     buildRow('🛵 ค่ารอบ Grab', `${fmt(entry.grab)} ฿`, '#0f172a'),
     buildRow('🎁 ทิปมือ', `${fmt(entry.tip)} ฿`, '#0f172a'),
+    buildRow('📱 ทิประบบ', `${fmt(tipSystemValue(entry))} ฿`, '#0284c7'),
     buildRow('💰 รวมรายรับ', `${fmt(inc)} ฿`, '#00b14f', '#00b14f'),
     { type: 'separator', margin: 'md', color: '#e2e8f0' },
   ];
@@ -755,6 +758,7 @@ export function generatePeriodSummaryFlex(params: PeriodSummaryParams) {
   const restDays = entries.length - workRows.length;
   const totalGrab = entries.reduce((s, r) => s + (Number(r.grab) || 0), 0);
   const totalTip = entries.reduce((s, r) => s + (Number(r.tip) || 0), 0);
+  const totalTipSystem = entries.reduce((s, r) => s + tipSystemValue(r), 0);
   const totalInc = entries.reduce((s, r) => s + income(r), 0);
   const totalTrips = entries.reduce((s, r) => s + tripsCount(r), 0);
   const totalOil = entries.reduce((s, r) => s + workOil(r), 0);
@@ -938,6 +942,7 @@ export function generatePeriodSummaryFlex(params: PeriodSummaryParams) {
     buildRow('📦 จำนวนงานรวม', `${fmtInt(totalTrips)} งาน`, '#6d28d9'),
     buildRow('🛵 ค่ารอบ Grab', `${fmt(totalGrab)} ฿`, '#0f172a'),
     buildRow('🎁 ทิปมือรวม', `${fmt(totalTip)} ฿`, '#0f172a'),
+    buildRow('📱 ทิประบบรวม', `${fmt(totalTipSystem)} ฿`, '#0284c7'),
     buildRow('💰 รายรับรวม', `${fmt(totalInc)} ฿`, '#00b14f', '#00b14f'),
     { type: 'separator', margin: 'md', color: '#e2e8f0' },
     buildRow('📍 ระยะทางรวม', `${totalDist.toFixed(1)} กม.`, '#2563eb', '#64748b', true, 'md'),
@@ -1056,13 +1061,15 @@ export function generateEntryPreviewFlex(
   isExistingDate: boolean,
   confirmPostbackData: string
 ) {
+  const tipSys = Number(draft.tip_system) || 0;
   const isOdoOnlyDraft =
     draft.grab <= 0 &&
     draft.tip <= 0 &&
+    tipSys <= 0 &&
     !(draft.trips && draft.trips > 0) &&
     !(draft.hours && draft.hours > 0) &&
     Boolean(draft.odometer && draft.odometer > 0);
-  const inc = draft.grab + draft.tip;
+  const inc = draft.grab + draft.tip + tipSys;
   const estOil = isOdoOnlyDraft ? 0 : draft.oil ?? 0;
   const netProfit = inc - estOil;
 
@@ -1075,6 +1082,7 @@ export function generateEntryPreviewFlex(
         buildRow('📅 วันที่บันทึก', fmtDateTh(draft.date), '#0f172a'),
         buildRow('🛵 ค่ารอบ Grab', `${fmt(draft.grab)} ฿`, '#0f172a'),
         buildRow('🎁 ทิปมือ', `${fmt(draft.tip)} ฿`, '#0f172a'),
+        buildRow('📱 ทิประบบ', `${fmt(tipSys)} ฿`, '#0284c7'),
         buildRow('📦 จำนวนงาน', draft.trips ? `${draft.trips} งาน` : '—', '#6d28d9'),
       ];
 
@@ -1794,7 +1802,7 @@ export function generateHelpFlex(appUrl = DEFAULT_APP_URL) {
               { type: 'text', text: '✍️ พิมพ์บันทึกงานด่วน (3 วิธีง่ายๆ)', size: 'xs', weight: 'bold', color: '#2563eb' },
               {
                 type: 'text',
-                text: '1) แบบขีด /: ค่ารอบ/ทิป/งาน/ไมล์/ชม\n   เช่น "371.9/14/11/6763.3/3.5"\n2) พิมพ์ "แบบฟอร์ม" แล้วก๊อปมาแก้เลข\n3) พิมพ์คำสั้น: "371.9 ทิป 14 งาน 11 ไมล์ 6763.3"\n   หรือเฉพาะไมล์: "ไมล์ 6763.3" / "หยุด ไมล์ 6763.3"',
+                text: '1) แบบขีด /: ค่ารอบ/ทิป/งาน/ไมล์/ชม\n   เช่น "371.9/14/11/6763.3/3.5"\n2) พิมพ์ "แบบฟอร์ม" แล้วก๊อปมาแก้เลข\n3) พิมพ์คำสั้น: "371.9 ทิปมือ 14 ทิประบบ 20 งาน 11 ไมล์ 6763.3"\n   หรือเฉพาะไมล์: "ไมล์ 6763.3" / "หยุด ไมล์ 6763.3"',
                 size: 'xs',
                 color: '#334155',
                 wrap: true,
@@ -1814,7 +1822,7 @@ export function generateHelpFlex(appUrl = DEFAULT_APP_URL) {
               { type: 'text', text: '⚡ คำสั่งลัดเพิ่มยอด & ตั้งเป้า', size: 'xs', weight: 'bold', color: '#7c3aed' },
               {
                 type: 'text',
-                text: '• "แก้ ไมล์ 6763.3" / "แก้ ถอน 380 โน้ต อินพิเศษ"\n• "เติมเครดิต 200" / "เติมน้ำมัน 120"\n• "+ทิป 25" / "ถอน 350" — บวกทิป / ยอดถอน\n• "ตั้งเป้าวัน 500" / "ตั้งเป้างาน 50" / "ถ่ายน้ำมันเครื่อง"',
+                text: '• "แก้ ไมล์ 6763.3" / "แก้ ทิประบบ 20 ถอน 380"\n• "เติมเครดิต 200" / "เติมน้ำมัน 120"\n• "+ทิป 25" / "+ทิประบบ 20" / "ถอน 350"\n• "ตั้งเป้าวัน 500" / "ตั้งเป้างาน 50" / "ถ่ายน้ำมันเครื่อง"',
                 size: 'xs',
                 color: '#334155',
                 wrap: true,

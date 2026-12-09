@@ -1,6 +1,6 @@
 import * as XLSX from '@e965/xlsx';
 import { Entry, FuelSettings } from '@/types';
-import { income, profit, tripsCount, odometerValue, parseDurationInput, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
+import { income, profit, tripsCount, tipSystemValue, odometerValue, parseDurationInput, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
 
 type CellValue = string | number | boolean | null | undefined;
 
@@ -11,6 +11,7 @@ export function exportEntriesToExcel(entries: Entry[]): void {
       'จำนวนงาน (งาน)',
       'รายได้ Grab (บาท)',
       'Tip มือ (บาท)',
+      'ทิประบบ (บาท)',
       'รายได้รวม (บาท)',
       'เลขไมล์หน้าปัด (กม.)',
       'ระยะทาง (กม.)',
@@ -27,6 +28,7 @@ export function exportEntriesToExcel(entries: Entry[]): void {
       tripsCount(r) || '',
       Number(r.grab) || 0,
       Number(r.tip) || 0,
+      tipSystemValue(r),
       income(r),
       odometerValue(r) ?? '',
       workDistance(r) || '',
@@ -98,9 +100,22 @@ export function parseExcelBuffer(
     return -1;
   };
 
+  const hasHeaderRow = headers.some((h) => h.length > 0);
   const cTrips = colOf(['จำนวนงาน', 'trips']);
   const cGrab = colOf(['grab', 'แกร็บ']) >= 0 ? colOf(['grab', 'แกร็บ']) : 1;
-  const cTip = colOf(['tip', 'ทิป']) >= 0 ? colOf(['tip', 'ทิป']) : 2;
+  const cTipSystem = colOf(['ทิประบบ', 'tip_system', 'system tip', 'ทิปแอป']);
+  const cTipHand = colOf(['tip มือ', 'ทิปมือ']);
+  const cTipFallback = headers.findIndex(
+    (h, idx) => idx !== cTipSystem && (h.includes('tip') || h.includes('ทิป'))
+  );
+  const cTip =
+    cTipHand >= 0
+      ? cTipHand
+      : cTipFallback >= 0
+      ? cTipFallback
+      : hasHeaderRow
+      ? -1
+      : 2;
   const cOdo = colOf(['เลขไมล์', 'ไมล์', 'odometer']);
   const cDist = colOf(['ระยะทาง', 'distance', 'กม']);
   const cOil = colOf(['ค่าน้ำมัน', 'ประมาณการ']) >= 0 ? colOf(['ค่าน้ำมัน', 'ประมาณการ']) : 4;
@@ -159,11 +174,12 @@ export function parseExcelBuffer(
 
     const grabVal = cGrab >= 0 && row[cGrab] != null ? toFloat(row[cGrab]) : 0;
     const tipVal = cTip >= 0 && row[cTip] != null ? toFloat(row[cTip]) : 0;
+    const tipSystemVal = cTipSystem >= 0 && row[cTipSystem] != null ? toFloat(row[cTipSystem]) : 0;
     const tripsVal = cTrips >= 0 && row[cTrips] != null ? Math.round(toFloat(row[cTrips])) || null : null;
     const rawOdoVal = cOdo >= 0 && row[cOdo] != null ? toFloat(row[cOdo]) : 0;
     const odoVal = rawOdoVal > 0 ? parseFloat(rawOdoVal.toFixed(1)) : null;
     let hoursVal = cHours >= 0 && row[cHours] != null ? parseDurationInput(row[cHours]) : null;
-    const hasWork = grabVal > 0 || tipVal > 0 || (tripsVal != null && tripsVal > 0);
+    const hasWork = grabVal > 0 || tipVal > 0 || tipSystemVal > 0 || (tripsVal != null && tripsVal > 0);
     const odoOnly = !hasWork && odoVal !== null;
     const isWork = !odoOnly && (hasWork || (dist != null && dist > 0) || oil > 0);
     if (isWork && (hoursVal === null || hoursVal === 0)) {
@@ -175,6 +191,7 @@ export function parseExcelBuffer(
       date: dateStr,
       grab: grabVal,
       tip: tipVal,
+      tip_system: tipSystemVal,
       trips: tripsVal,
       odometer: odoVal,
       distance: odoOnly ? null : dist,

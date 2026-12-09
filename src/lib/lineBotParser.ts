@@ -12,7 +12,7 @@ export type BotCommand =
   | { kind: 'help' }
   | { kind: 'show_template' }
   | { kind: 'rest_day'; date: string; note: string; odometer?: number | null }
-  | { kind: 'add_field'; field: 'tip' | 'oil_real' | 'credit' | 'withdraw'; amount: number; date: string }
+  | { kind: 'add_field'; field: 'tip' | 'tip_system' | 'oil_real' | 'credit' | 'withdraw'; amount: number; date: string }
   | { kind: 'set_goal'; target: 'daily' | 'weekly_trips' | 'monthly'; value: number }
   | { kind: 'reset_maint'; target: 'engine_oil' | 'gear_oil'; odometer: number | null }
   | { kind: 'edit_entry'; date: string; patch: Partial<ParsedEntryDraft> }
@@ -144,10 +144,17 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
     return { kind: 'rest_day', date: todayStr, note, odometer };
   }
 
-  // 4. Quick incremental additions (`+ทิป 25`, `เติมน้ำมัน 120`, `เติมเครดิต 200`, `ถอน 350`)
+  // 4. Quick incremental additions (`+ทิประบบ 20`, `+ทิป 25`, `เติมน้ำมัน 120`, `เติมเครดิต 200`, `ถอน 350`)
   const { date: quickDate, stripped: quickText } = parseFlexibleDateToken(text, todayStr);
 
-  const addTipMatch = quickText.match(/^(?:\+?\s*ทิป|เพิ่มทิป|\+)\s*(\d+(?:\.\d+)?)\s*(?:บาท|฿)?$/i);
+  const addTipSystemMatch = quickText.match(
+    /^(?:\+?\s*(?:ทิประบบ|ทิปแอป)|เพิ่ม(?:ทิประบบ|ทิปแอป))\s*(\d+(?:\.\d+)?)\s*(?:บาท|฿)?$/i
+  );
+  if (addTipSystemMatch) {
+    return { kind: 'add_field', field: 'tip_system', amount: parseFloat(addTipSystemMatch[1]), date: quickDate };
+  }
+
+  const addTipMatch = quickText.match(/^(?:\+?\s*(?:ทิปมือ|ทิป)|เพิ่ม(?:ทิปมือ|ทิป)|\+)\s*(\d+(?:\.\d+)?)\s*(?:บาท|฿)?$/i);
   if (addTipMatch) {
     return { kind: 'add_field', field: 'tip', amount: parseFloat(addTipMatch[1]), date: quickDate };
   }
@@ -201,7 +208,7 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
 
   // 6b. Partial Edit Command (`แก้ ไมล์ 6763.3`, `แก้ไมล์ 6763.3 ถอน 380`, `แก้ไข เมื่อวาน ทิป 20`)
   const editVerbMatch = text.match(
-    /^(?:แก้ไข|แก้|อัปเดต|อัพเดต|edit)(?:\s+|(?=(?:ค่ารอบ|ยอด|ทิป|งาน|รอบ|ไมล์|เลขไมล์|ระยะ|ระยะทาง|ค่าน้ำมัน|น้ำมัน|เติมจริง|เติมน้ำมัน|ถอน|เครดิต|เติมเครดิต|ชม|ชั่วโมง|โน้ต|หมายเหตุ|วันนี้|เมื่อวาน)))/i
+    /^(?:แก้ไข|แก้|อัปเดต|อัพเดต|edit)(?:\s+|(?=(?:ค่ารอบ|ยอด|ทิประบบ|ทิปแอป|ทิปมือ|ทิป|งาน|รอบ|ไมล์|เลขไมล์|ระยะ|ระยะทาง|ค่าน้ำมัน|น้ำมัน|เติมจริง|เติมน้ำมัน|ถอน|เครดิต|เติมเครดิต|ชม|ชั่วโมง|โน้ต|หมายเหตุ|วันนี้|เมื่อวาน)))/i
   );
   if (editVerbMatch) {
     let editWorking = text.slice(editVerbMatch[0].length).trim();
@@ -227,7 +234,11 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
     const gVal = extractPatchNum(/(?:grab|แกร็บ|ค่ารอบ|ยอด)\s*(\d+(?:\.\d+)?)/i);
     if (gVal !== null) patch.grab = gVal;
 
-    const tVal = extractPatchNum(/(?:ทิป|tip)\s*(\d+(?:\.\d+)?)/i);
+    // Extract tip_system before tip so `ทิป` never matches part of `ทิประบบ`
+    const tsVal = extractPatchNum(/(?:ทิประบบ|ทิปแอป|tip_system|systip)\s*(\d+(?:\.\d+)?)/i);
+    if (tsVal !== null) patch.tip_system = tsVal;
+
+    const tVal = extractPatchNum(/(?:ทิปมือ|ทิป|tip)\s*(\d+(?:\.\d+)?)/i);
     if (tVal !== null) patch.tip = tVal;
 
     const trPrefix = extractPatchNum(/(?:^|\s)(?:งาน|รอบ|trips?)\s*(\d+)/i);
@@ -310,6 +321,7 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
         date: slashDate,
         grab: grabVal,
         tip: tipVal,
+        tip_system: 0,
         trips: tripsRaw > 0 ? Math.round(tripsRaw) : null,
         odometer: odoRaw > 0 ? Number(odoRaw.toFixed(1)) : null,
         distance: null,
@@ -366,7 +378,9 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
     // Extract explicit grab first so `ค่ารอบ` is never partially matched by `รอบ` (trips)
     let grab = extractNum(/(?:grab|แกร็บ|ค่ารอบ|ยอด)\s*(\d+(?:\.\d+)?)/i);
 
-    tip = extractNum(/(?:ทิป|tip)\s*(\d+(?:\.\d+)?)/i) ?? 0;
+    // Extract tip_system before tip so `ทิป` never matches part of `ทิประบบ`
+    const tipSystem = extractNum(/(?:ทิประบบ|ทิปแอป|tip_system|systip)\s*(\d+(?:\.\d+)?)/i) ?? 0;
+    tip = extractNum(/(?:ทิปมือ|ทิป|tip)\s*(\d+(?:\.\d+)?)/i) ?? 0;
     const parsedTrips = extractNum(/(?:^|\s)(?:งาน|รอบ|trips?)\s*(\d+)/i);
     if (parsedTrips === null) {
       const suffixTrips = extractNum(/(\d+)\s*(?:งาน|รอบ)(?=\s|$)/i);
@@ -416,13 +430,14 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
       }
     }
 
-    if (grab !== null || odometer !== null || distance !== null || oilReal > 0) {
+    if (grab !== null || tip > 0 || tipSystem > 0 || odometer !== null || distance !== null || oilReal > 0) {
       return {
         kind: 'entry_draft',
         draft: {
           date,
           grab: grab ?? 0,
           tip,
+          tip_system: tipSystem,
           trips,
           odometer,
           distance,
@@ -449,6 +464,7 @@ export function encodeDraftPostback(draft: ParsedEntryDraft): string {
   p.set('d', draft.date);
   p.set('g', String(Number(draft.grab.toFixed(2))));
   if (draft.tip > 0) p.set('t', String(Number(draft.tip.toFixed(2))));
+  if (draft.tip_system > 0) p.set('ts', String(Number(draft.tip_system.toFixed(2))));
   if (draft.trips && draft.trips > 0) p.set('tr', String(Math.round(draft.trips)));
   if (draft.odometer && draft.odometer > 0) p.set('o', String(Number(draft.odometer.toFixed(1))));
   if (draft.distance && draft.distance > 0) p.set('di', String(Number(draft.distance.toFixed(1))));
@@ -490,6 +506,7 @@ export function decodeDraftPostback(params: URLSearchParams, fallbackDate: strin
     date: params.get('d') || fallbackDate,
     grab: num('g'),
     tip: num('t'),
+    tip_system: num('ts'),
     trips: optNum('tr') !== null ? Math.round(optNum('tr')!) : null,
     odometer: optNum('o'),
     distance: optNum('di'),

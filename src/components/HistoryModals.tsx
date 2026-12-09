@@ -3,7 +3,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Entry, FuelSettings } from '@/types';
-import { fmt, fmtDateSlash, fmtDateTh, tripsCount, getPreviousOdometerInfo } from '@/lib/utils';
+import { fmt, fmtDateSlash, fmtDateTh, tripsCount, tipSystemValue, getPreviousOdometerInfo } from '@/lib/utils';
 import { FileSpreadsheet, Loader2, Trash2, X } from 'lucide-react';
 import ThaiDatePicker from './ThaiDatePicker';
 import DurationInput from './DurationInput';
@@ -27,7 +27,7 @@ export function ImportPreviewModal({
 
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4 animate-in fade-in duration-150">
-      <div className="w-full max-w-xl max-h-[92vh] flex flex-col rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 animate-fade-in">
+      <div className="w-full max-w-2xl max-h-[92vh] flex flex-col rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 animate-fade-in">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400 shadow-sm">
@@ -55,26 +55,30 @@ export function ImportPreviewModal({
             ตัวอย่างข้อมูล 5 รายการแรก (หากวันที่ซ้ำ ระบบจะอัปเดตข้อมูลให้ทันที):
           </p>
 
-          <div className="max-h-52 sm:max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 shadow-inner">
+          <div className="max-h-52 sm:max-h-56 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800 shadow-inner">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800 text-slate-500 font-bold sticky top-0 border-b border-slate-200 dark:border-slate-700">
                 <tr>
-                  <th className="p-2.5">วันที่</th>
-                  <th className="p-2.5 text-right">จำนวนงาน</th>
-                  <th className="p-2.5 text-right">Grab</th>
-                  <th className="p-2.5 text-right">ระยะทาง</th>
-                  <th className="p-2.5 text-right">น้ำมัน</th>
-                  <th className="p-2.5">หมายเหตุ</th>
+                  <th className="p-2.5 whitespace-nowrap">วันที่</th>
+                  <th className="p-2.5 text-right whitespace-nowrap">งาน</th>
+                  <th className="p-2.5 text-right whitespace-nowrap">Grab</th>
+                  <th className="p-2.5 text-right whitespace-nowrap">Tip มือ</th>
+                  <th className="p-2.5 text-right whitespace-nowrap text-sky-600 dark:text-sky-400">ทิประบบ</th>
+                  <th className="p-2.5 text-right whitespace-nowrap">ระยะทาง</th>
+                  <th className="p-2.5 text-right whitespace-nowrap">น้ำมัน</th>
+                  <th className="p-2.5 whitespace-nowrap">หมายเหตุ</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {pendingImport.slice(0, 5).map((row) => (
                   <tr key={row.date} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
-                    <td className="p-2.5 font-mono font-bold text-emerald-600 dark:text-emerald-400">{fmtDateSlash(row.date)}</td>
-                    <td className="p-2.5 text-right font-bold text-violet-600 dark:text-violet-400">{tripsCount(row) > 0 ? `${tripsCount(row)} งาน` : '—'}</td>
-                    <td className="p-2.5 text-right font-medium">{fmt(row.grab)} ฿</td>
-                    <td className="p-2.5 text-right text-blue-600 dark:text-blue-400">{row.distance ? `${row.distance} กม.` : '—'}</td>
-                    <td className="p-2.5 text-right text-rose-500 font-medium">{fmt(row.oil)} ฿</td>
+                    <td className="p-2.5 font-mono font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">{fmtDateSlash(row.date)}</td>
+                    <td className="p-2.5 text-right font-bold text-violet-600 dark:text-violet-400 whitespace-nowrap">{tripsCount(row) > 0 ? `${tripsCount(row)} งาน` : '—'}</td>
+                    <td className="p-2.5 text-right font-medium whitespace-nowrap">{fmt(row.grab)} ฿</td>
+                    <td className="p-2.5 text-right font-medium text-amber-600 dark:text-amber-400 whitespace-nowrap">{Number(row.tip) > 0 ? `${fmt(row.tip)} ฿` : '—'}</td>
+                    <td className="p-2.5 text-right font-medium text-sky-600 dark:text-sky-400 whitespace-nowrap">{tipSystemValue(row) > 0 ? `${fmt(tipSystemValue(row))} ฿` : '—'}</td>
+                    <td className="p-2.5 text-right text-blue-600 dark:text-blue-400 whitespace-nowrap">{row.distance ? `${row.distance} กม.` : '—'}</td>
+                    <td className="p-2.5 text-right text-rose-500 font-medium whitespace-nowrap">{fmt(row.oil)} ฿</td>
                     <td className="p-2.5 text-slate-400 truncate max-w-[120px]">{row.note || '—'}</td>
                   </tr>
                 ))}
@@ -140,6 +144,7 @@ export function EditEntryModal({
   const hasWork =
     (Number(editingEntry.grab) || 0) > 0 ||
     (Number(editingEntry.tip) || 0) > 0 ||
+    tipSystemValue(editingEntry) > 0 ||
     (Number(editingEntry.trips) || 0) > 0;
   const isOdoOnly =
     !hasWork &&
@@ -151,6 +156,7 @@ export function EditEntryModal({
     const nextHasWork =
       (Number(next.grab) || 0) > 0 ||
       (Number(next.tip) || 0) > 0 ||
+      tipSystemValue(next) > 0 ||
       (Number(next.trips) || 0) > 0;
     if (
       !hasWork &&
@@ -194,7 +200,7 @@ export function EditEntryModal({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Grab (บาท)</label>
               <input
@@ -204,19 +210,6 @@ export function EditEntryModal({
                 value={editingEntry.grab}
                 onChange={(e) =>
                   onChange(recalcFromOdoIfTransitionToWork({ ...editingEntry, grab: parseFloat(e.target.value) || 0 }))
-                }
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base sm:text-sm font-semibold dark:border-slate-800 dark:bg-slate-800"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Tip (บาท)</label>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="any"
-                value={editingEntry.tip}
-                onChange={(e) =>
-                  onChange(recalcFromOdoIfTransitionToWork({ ...editingEntry, tip: parseFloat(e.target.value) || 0 }))
                 }
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base sm:text-sm font-semibold dark:border-slate-800 dark:bg-slate-800"
               />
@@ -240,6 +233,37 @@ export function EditEntryModal({
                   );
                 }}
                 className="w-full rounded-xl border border-violet-200 bg-violet-50/50 px-3 py-2 text-base sm:text-sm font-bold text-violet-700 dark:border-violet-900 dark:bg-violet-950/50 dark:text-violet-300"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">👋 Tip มือ (บาท)</label>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="any"
+                value={editingEntry.tip}
+                onChange={(e) =>
+                  onChange(recalcFromOdoIfTransitionToWork({ ...editingEntry, tip: parseFloat(e.target.value) || 0 }))
+                }
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base sm:text-sm font-semibold dark:border-slate-800 dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-sky-700 dark:text-sky-300 mb-1">📱 ทิประบบ (บาท)</label>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="any"
+                value={editingEntry.tip_system ?? 0}
+                onChange={(e) =>
+                  onChange(
+                    recalcFromOdoIfTransitionToWork({
+                      ...editingEntry,
+                      tip_system: parseFloat(e.target.value) || 0,
+                    })
+                  )
+                }
+                className="w-full rounded-xl border border-sky-200 bg-sky-50/50 px-3 py-2 text-base sm:text-sm font-bold text-sky-700 dark:border-sky-900 dark:bg-sky-950/50 dark:text-sky-300"
               />
             </div>
           </div>

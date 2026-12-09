@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react';
 import { Entry } from '@/types';
-import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, TH_MONTHS, workOil, workDistance } from '@/lib/utils';
+import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, TH_MONTHS, workOil, workDistance, tipSystemValue } from '@/lib/utils';
 import { Calendar } from 'lucide-react';
 
 interface MonthlyTabProps {
@@ -25,6 +25,7 @@ export default function MonthlyTab({ entries }: MonthlyTabProps) {
       const workList = list.filter(isWorkDay);
       const totalGrab = list.reduce((s, r) => s + (Number(r.grab) || 0), 0);
       const totalTip = list.reduce((s, r) => s + (Number(r.tip) || 0), 0);
+      const totalTipSystem = list.reduce((s, r) => s + tipSystemValue(r), 0);
       const totalInc = list.reduce((s, r) => s + income(r), 0);
       const totalTrips = list.reduce((s, r) => s + tripsCount(r), 0);
       const totalO = list.reduce((s, r) => s + workOil(r), 0);
@@ -46,6 +47,7 @@ export default function MonthlyTab({ entries }: MonthlyTabProps) {
         restDays: list.length - workList.length,
         totalGrab,
         totalTip,
+        totalTipSystem,
         totalInc,
         totalTrips,
         totalO,
@@ -120,6 +122,17 @@ export default function MonthlyTab({ entries }: MonthlyTabProps) {
                 <div className="text-[10px] text-slate-400">เฉลี่ย {(item.workDays ? (item.totalDist / item.workDays).toFixed(1) : 0)} กม./วัน</div>
               </div>
             </div>
+
+            {(item.totalTip > 0 || item.totalTipSystem > 0) && (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
+                <span className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-1 font-medium text-amber-700 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+                  👋 ทิปมือ {fmt(item.totalTip)} ฿
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50/60 px-2.5 py-1 font-medium text-sky-700 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-300">
+                  📱 ทิประบบ {fmt(item.totalTipSystem)} ฿
+                </span>
+              </div>
+            )}
           </div>
         ))}
       </div>

@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Entry, UserRole } from '@/types';
-import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, fmtDateTh, fmtDateSlash, TH_DOWS, TH_DOWS_S, formatDuration, isOdometerOnlyEntry, odometerValue, workOil, workDistance, workHours } from '@/lib/utils';
+import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, fmtDateTh, fmtDateSlash, TH_DOWS, TH_DOWS_S, formatDuration, isOdometerOnlyEntry, odometerValue, workOil, workDistance, workHours, tipSystemValue } from '@/lib/utils';
 import { TrendingUp, Calendar, Zap, Bike, Award, Layers, Info, X } from 'lucide-react';
 
 interface AnalyticsChartsProps {
@@ -431,7 +431,9 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
                   {isOdometerOnlyEntry(selectedEntry) ? '—' : `${fmt(income(selectedEntry))} ฿`}
                 </strong>
                 {!isOdometerOnlyEntry(selectedEntry) && (
-                  <span className="text-slate-400 block text-[10px]">(Grab {fmt(selectedEntry.grab)} | Tip {fmt(selectedEntry.tip)})</span>
+                  <span className="text-slate-400 block text-[10px]">
+                    (Grab {fmt(selectedEntry.grab)} | ทิปมือ {fmt(selectedEntry.tip)} | ทิประบบ {fmt(tipSystemValue(selectedEntry))})
+                  </span>
                 )}
               </div>
               <div>

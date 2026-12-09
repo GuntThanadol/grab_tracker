@@ -17,6 +17,7 @@ import {
   profit,
   TH_DOWS,
   TH_DOWS_S,
+  tipSystemValue,
   tripsCount,
   workDistance,
   workHours,
@@ -42,6 +43,7 @@ function summarizeRows(rows: Entry[]) {
   const workRows = rows.filter(isWorkDay);
   const totalGrab = rows.reduce((s, r) => s + (Number(r.grab) || 0), 0);
   const totalTip = rows.reduce((s, r) => s + (Number(r.tip) || 0), 0);
+  const totalTipSystem = rows.reduce((s, r) => s + tipSystemValue(r), 0);
   const totalIncome = rows.reduce((s, r) => s + income(r), 0);
   const totalTrips = rows.reduce((s, r) => s + tripsCount(r), 0);
   const totalOil = rows.reduce((s, r) => s + workOil(r), 0);
@@ -58,6 +60,7 @@ function summarizeRows(rows: Entry[]) {
     restDays: rows.length - workRows.length,
     totalGrab,
     totalTip,
+    totalTipSystem,
     totalIncome,
     totalTrips,
     totalOil,
@@ -106,12 +109,12 @@ function summarizeMonthHighlights(label: string, workRows: Entry[]): string {
 }
 
 function formatSummaryLine(label: string, s: ReturnType<typeof summarizeRows>): string {
-  return `${label}: วิ่ง ${s.workDays} วัน (หยุด ${s.restDays} วัน) | งาน ${s.totalTrips} งาน | ค่ารอบ ${fmt(s.totalGrab)} ฿ | ทิป ${fmt(s.totalTip)} ฿ | รายรับ ${fmt(s.totalIncome)} ฿ | น้ำมันประมาณ ${fmt(s.totalOil)} ฿ | เติมจริง ${fmt(s.totalOilReal)} ฿ | ระยะ ${s.totalDist.toFixed(1)} กม. | ชม. ${s.totalHours.toFixed(2)} | กำไรสุทธิ ${fmt(s.totalProfit)} ฿ (เฉลี่ย ${fmt(s.avgProfitPerDay)} ฿/วัน, ${s.avgIncomePerHr.toFixed(2)} ฿/ชม., ${s.avgIncomePerKm.toFixed(2)} ฿/กม.) | ถอน ${fmt(s.totalWithdraw)} ฿ | เครดิต ${fmt(s.totalCredit)} ฿`;
+  return `${label}: วิ่ง ${s.workDays} วัน (หยุด ${s.restDays} วัน) | งาน ${s.totalTrips} งาน | ค่ารอบ ${fmt(s.totalGrab)} ฿ | ทิปมือ ${fmt(s.totalTip)} ฿ | ทิประบบ ${fmt(s.totalTipSystem)} ฿ | รายรับ ${fmt(s.totalIncome)} ฿ | น้ำมันประมาณ ${fmt(s.totalOil)} ฿ | เติมจริง ${fmt(s.totalOilReal)} ฿ | ระยะ ${s.totalDist.toFixed(1)} กม. | ชม. ${s.totalHours.toFixed(2)} | กำไรสุทธิ ${fmt(s.totalProfit)} ฿ (เฉลี่ย ${fmt(s.avgProfitPerDay)} ฿/วัน, ${s.avgIncomePerHr.toFixed(2)} ฿/ชม., ${s.avgIncomePerKm.toFixed(2)} ฿/กม.) | ถอน ${fmt(s.totalWithdraw)} ฿ | เครดิต ${fmt(s.totalCredit)} ฿`;
 }
 
 function formatExactWorkdayRow(r: Entry): string {
   const dow = TH_DOWS_S[getThaiDowIndex(r.date)] || '';
-  return `• ${r.date} (${dow}): grab=${(Number(r.grab) || 0).toFixed(2)}, tip=${(Number(r.tip) || 0).toFixed(2)}, trips=${tripsCount(r)}, dist=${workDistance(r).toFixed(1)}km, oil=${workOil(r).toFixed(2)}, oil_real=${(Number(r.oil_real) || 0).toFixed(2)}, profit=${profit(r).toFixed(2)}, hrs=${workHours(r)}, withdraw=${(Number(r.withdraw) || 0).toFixed(2)}${r.note ? `, note="${r.note}"` : ''}`;
+  return `• ${r.date} (${dow}): grab=${(Number(r.grab) || 0).toFixed(2)}, tip=${(Number(r.tip) || 0).toFixed(2)}, tip_system=${tipSystemValue(r).toFixed(2)}, trips=${tripsCount(r)}, dist=${workDistance(r).toFixed(1)}km, oil=${workOil(r).toFixed(2)}, oil_real=${(Number(r.oil_real) || 0).toFixed(2)}, profit=${profit(r).toFixed(2)}, hrs=${workHours(r)}, withdraw=${(Number(r.withdraw) || 0).toFixed(2)}${r.note ? `, note="${r.note}"` : ''}`;
 }
 
 /**
@@ -175,7 +178,7 @@ export async function buildGrabDataContext(client: SupabaseClient, todayStr: str
 
   const todayDow = TH_DOWS[getThaiDowIndex(todayStr)] || '';
   const todayLine = todayRow
-    ? `grab=${(Number(todayRow.grab) || 0).toFixed(2)}฿, tip=${(Number(todayRow.tip) || 0).toFixed(2)}฿, trips=${tripsCount(todayRow)}, dist=${workDistance(todayRow).toFixed(1)}km, oil=${workOil(todayRow).toFixed(2)}฿, profit=${profit(todayRow).toFixed(2)}฿, hrs=${workHours(todayRow)}`
+    ? `grab=${(Number(todayRow.grab) || 0).toFixed(2)}฿, tip=${(Number(todayRow.tip) || 0).toFixed(2)}฿, tip_system=${tipSystemValue(todayRow).toFixed(2)}฿, trips=${tripsCount(todayRow)}, dist=${workDistance(todayRow).toFixed(1)}km, oil=${workOil(todayRow).toFixed(2)}฿, profit=${profit(todayRow).toFixed(2)}฿, hrs=${workHours(todayRow)}`
     : 'ยังไม่มีข้อมูลบันทึกวันนี้';
 
   return [
@@ -311,6 +314,7 @@ async function executeQueryGrabEntries(client: SupabaseClient, args: QueryGrabEn
       weekday: TH_DOWS[getThaiDowIndex(r.date)] || '',
       grab: Number((Number(r.grab) || 0).toFixed(2)),
       tip: Number((Number(r.tip) || 0).toFixed(2)),
+      tip_system: Number(tipSystemValue(r).toFixed(2)),
       income: Number(inc.toFixed(2)),
       oil: Number(workOil(r).toFixed(2)),
       oil_real: Number((Number(r.oil_real) || 0).toFixed(2)),
@@ -332,6 +336,7 @@ async function executeQueryGrabEntries(client: SupabaseClient, args: QueryGrabEn
     summary: {
       total_grab: sum.totalGrab.toFixed(2),
       total_tip: sum.totalTip.toFixed(2),
+      total_tip_system: sum.totalTipSystem.toFixed(2),
       total_income: sum.totalIncome.toFixed(2),
       total_oil: sum.totalOil.toFixed(2),
       total_oil_real: sum.totalOilReal.toFixed(2),

@@ -260,12 +260,20 @@ export function fmtInt(n: number | null | undefined): string {
   return Number(n).toLocaleString('th-TH', { maximumFractionDigits: 0 });
 }
 
+export function tipSystemValue(r: Entry): number {
+  return Number(r.tip_system) || 0;
+}
+
+export function totalTipValue(r: Entry): number {
+  return (Number(r.tip) || 0) + (Number(r.tip_system) || 0);
+}
+
 export function income(r: Entry): number {
-  return (Number(r.grab) || 0) + (Number(r.tip) || 0);
+  return (Number(r.grab) || 0) + (Number(r.tip) || 0) + tipSystemValue(r);
 }
 
 export function hasWorkActivity(r: Entry): boolean {
-  return (Number(r.grab) || 0) > 0 || (Number(r.tip) || 0) > 0 || tripsCount(r) > 0;
+  return (Number(r.grab) || 0) > 0 || (Number(r.tip) || 0) > 0 || tipSystemValue(r) > 0 || tripsCount(r) > 0;
 }
 
 export function isOdometerOnlyEntry(r: Entry): boolean {
@@ -291,7 +299,7 @@ export function profit(r: Entry): number {
 
 export function isWorkDay(r: Entry): boolean {
   if (isOdometerOnlyEntry(r)) return false;
-  return (Number(r.grab) || 0) > 0 || (Number(r.tip) || 0) > 0 || (Number(r.oil) || 0) > 0 || (Number(r.hours) || 0) > 0 || tripsCount(r) > 0;
+  return (Number(r.grab) || 0) > 0 || (Number(r.tip) || 0) > 0 || tipSystemValue(r) > 0 || (Number(r.oil) || 0) > 0 || (Number(r.hours) || 0) > 0 || tripsCount(r) > 0;
 }
 
 export const TH_MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];

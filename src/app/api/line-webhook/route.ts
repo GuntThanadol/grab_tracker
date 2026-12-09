@@ -164,7 +164,7 @@ export async function POST(req: NextRequest) {
           continue;
         }
 
-        if (action === 'add_tip' || action === 'add_oil_real' || action === 'add_credit') {
+        if (action === 'add_tip' || action === 'add_tip_system' || action === 'add_oil_real' || action === 'add_credit') {
           const targetDate = params.get('d') || todayStr;
           const delta = parseFloat(params.get('v') || '0');
           if (delta > 0) {
@@ -187,6 +187,10 @@ export async function POST(req: NextRequest) {
             const updated: Entry = {
               ...cur,
               tip: action === 'add_tip' ? Number(((Number(cur.tip) || 0) + delta).toFixed(2)) : Number(cur.tip) || 0,
+              tip_system:
+                action === 'add_tip_system'
+                  ? Number(((Number(cur.tip_system) || 0) + delta).toFixed(2))
+                  : Number(cur.tip_system) || 0,
               oil_real:
                 action === 'add_oil_real'
                   ? Number(((Number(cur.oil_real) || 0) + delta).toFixed(2))
@@ -206,7 +210,9 @@ export async function POST(req: NextRequest) {
             const card = await buildDailyReportMessage(adminDb, res.entry, appUrl);
             const actionText =
               action === 'add_tip'
-                ? `🎁 บวกทิปเพิ่ม +${fmt(delta)} ฿ ให้วันที่ ${fmtDateSlash(targetDate)} แล้ว`
+                ? `🎁 บวกทิปมือเพิ่ม +${fmt(delta)} ฿ ให้วันที่ ${fmtDateSlash(targetDate)} แล้ว`
+                : action === 'add_tip_system'
+                ? `📱 บวกทิประบบเพิ่ม +${fmt(delta)} ฿ ให้วันที่ ${fmtDateSlash(targetDate)} แล้ว`
                 : action === 'add_oil_real'
                 ? `⛽ บันทึกเติมน้ำมันจริง +${fmt(delta)} ฿ ให้วันที่ ${fmtDateSlash(targetDate)} แล้ว`
                 : `💳 บันทึกเติมเครดิต Grab +${fmt(delta)} ฿ ให้วันที่ ${fmtDateSlash(targetDate)} แล้ว`;
@@ -226,7 +232,10 @@ export async function POST(req: NextRequest) {
           let draftToEdit: ParsedEntryDraft | null = null;
 
           if (action === 'edit_draft' && pending && pending.date === targetDate) {
-            draftToEdit = pending;
+            draftToEdit = {
+              ...pending,
+              tip_system: Number(pending.tip_system) || 0,
+            };
           } else {
             const { data: existing } = await adminDb
               .from('entries')
@@ -239,6 +248,7 @@ export async function POST(req: NextRequest) {
                 date: row.date,
                 grab: Number(row.grab) || 0,
                 tip: Number(row.tip) || 0,
+                tip_system: Number(row.tip_system) || 0,
                 trips: row.trips !== null && row.trips !== undefined ? Number(row.trips) : null,
                 odometer: row.odometer !== null && row.odometer !== undefined ? Number(row.odometer) : null,
                 distance: row.distance !== null && row.distance !== undefined ? Number(row.distance) : null,
@@ -250,7 +260,10 @@ export async function POST(req: NextRequest) {
                 note: row.note || '',
               };
             } else if (pending && pending.date === targetDate) {
-              draftToEdit = pending;
+              draftToEdit = {
+                ...pending,
+                tip_system: Number(pending.tip_system) || 0,
+              };
             }
           }
 
@@ -350,7 +363,7 @@ export async function POST(req: NextRequest) {
               '⚡ หรือพิมพ์เพิ่มแยกทีละรายการได้เลย:\n' +
               '• เติมเครดิต 200\n' +
               '• เติมน้ำมัน 120\n' +
-              '• +ทิป 20\n' +
+              '• +ทิป 20 (ทิปมือ) / +ทิประบบ 20\n' +
               '• ถอน 350\n\n' +
               '📋 หรือกดค้างคัดลอกแบบฟอร์มด้านล่างไปแก้ตัวเลขแล้วส่งกลับได้เลยครับ 👇',
           };
@@ -359,7 +372,8 @@ export async function POST(req: NextRequest) {
             text:
               'บันทึก\n' +
               'ค่ารอบ 0\n' +
-              'ทิป 0\n' +
+              'ทิปมือ 0\n' +
+              'ทิประบบ 0\n' +
               'งาน 0\n' +
               `ไมล์ ${odoHint}\n` +
               'ชม 3\n' +
@@ -447,6 +461,7 @@ export async function POST(req: NextRequest) {
             date: cmd.date,
             grab: 0,
             tip: 0,
+            tip_system: 0,
             trips: null,
             odometer: cmd.odometer ?? null,
             distance: null,
@@ -502,6 +517,7 @@ export async function POST(req: NextRequest) {
                 date: cmd.date,
                 grab: 0,
                 tip: 0,
+                tip_system: 0,
                 trips: null,
                 odometer: null,
                 distance: null,
@@ -516,6 +532,10 @@ export async function POST(req: NextRequest) {
           const updated: Entry = {
             ...cur,
             tip: cmd.field === 'tip' ? Number(((Number(cur.tip) || 0) + cmd.amount).toFixed(2)) : Number(cur.tip) || 0,
+            tip_system:
+              cmd.field === 'tip_system'
+                ? Number(((Number(cur.tip_system) || 0) + cmd.amount).toFixed(2))
+                : Number(cur.tip_system) || 0,
             oil_real:
               cmd.field === 'oil_real'
                 ? Number(((Number(cur.oil_real) || 0) + cmd.amount).toFixed(2))
@@ -539,7 +559,9 @@ export async function POST(req: NextRequest) {
           const card = await buildDailyReportMessage(adminDb, res.entry, appUrl);
           const confirmMsg =
             cmd.field === 'tip'
-              ? `🎁 เพิ่มทิป +${fmt(cmd.amount)} ฿ (รวมทิป ${fmt(res.entry.tip)} ฿)`
+              ? `🎁 เพิ่มทิปมือ +${fmt(cmd.amount)} ฿ (รวมทิปมือ ${fmt(res.entry.tip)} ฿)`
+              : cmd.field === 'tip_system'
+              ? `📱 เพิ่มทิประบบ +${fmt(cmd.amount)} ฿ (รวมทิประบบ ${fmt(res.entry.tip_system)} ฿)`
               : cmd.field === 'oil_real'
               ? `⛽ เพิ่มเติมน้ำมันจริง +${fmt(cmd.amount)} ฿ (รวม ${fmt(res.entry.oil_real)} ฿)`
               : cmd.field === 'credit'

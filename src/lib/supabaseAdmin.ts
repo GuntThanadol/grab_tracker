@@ -198,35 +198,36 @@ async function upsertEntryWithFallback(
     return ignoreDuplicates ? query.maybeSingle() : query.single();
   };
 
-  const withTrips = { ...cleanPayload, trips };
-  const full = { ...withTrips, odometer };
+  let row: Record<string, unknown> = {
+    ...cleanPayload,
+    tip_system: Number(cleanPayload.tip_system) || 0,
+    trips,
+    odometer,
+  };
+  const optionalCols = ['odometer', 'trips', 'tip_system'] as const;
 
-  const { data, error } = await execute(full);
-  if (!error) {
-    return { data: (data as Entry | null) ?? null };
-  }
-
-  const msg = (error.message || '').toLowerCase();
-  if (msg.includes('odometer') && !msg.includes('trips')) {
-    const { data: retryData, error: retryErr } = await execute(withTrips);
-    if (!retryErr) {
-      return { data: (retryData as Entry | null) ?? null };
+  while (true) {
+    const { data, error } = await execute(row);
+    if (!error) {
+      return { data: (data as Entry | null) ?? null };
     }
-  }
 
-  if (msg.includes('trips') || msg.includes('odometer')) {
-    const { data: baseData, error: baseErr } = await execute(cleanPayload);
-    if (!baseErr) {
-      return { data: (baseData as Entry | null) ?? null };
+    const msg = (error.message || '').toLowerCase();
+    const toStrip = optionalCols.filter((col) => col in row && msg.includes(col));
+    if (toStrip.length === 0) {
+      return { data: null, error: error.message || 'ไม่สามารถบันทึกข้อมูลได้' };
     }
-    return { data: null, error: baseErr.message || error.message };
-  }
 
-  return { data: null, error: error.message || 'ไม่สามารถบันทึกข้อมูลได้' };
+    const nextRow = { ...row };
+    for (const col of toStrip) {
+      delete nextRow[col];
+    }
+    row = nextRow;
+  }
 }
 
 /**
- * Upserts a daily entry by date with column fallback for older schemas missing `trips` or `odometer`.
+ * Upserts a daily entry by date with column fallback for older schemas missing `trips`, `odometer`, or `tip_system`.
  */
 export async function upsertEntryServer(
   client: SupabaseClient,
@@ -237,6 +238,7 @@ export async function upsertEntryServer(
     date: payload.date,
     grab: Number(payload.grab) || 0,
     tip: Number(payload.tip) || 0,
+    tip_system: Number(payload.tip_system) || 0,
     distance: payload.distance !== null && payload.distance !== undefined ? Number(payload.distance) : null,
     oil: Number(payload.oil) || 0,
     oil_real: Number(payload.oil_real) || 0,
@@ -290,6 +292,7 @@ export async function ensureAutoRestDayEntryServer(
     date: dateStr,
     grab: 0,
     tip: 0,
+    tip_system: 0,
     distance: null,
     oil: 0,
     oil_real: 0,

@@ -31,7 +31,7 @@ export async function getMonthlyProfitForDate(client: SupabaseClient, dateStr: s
   const { start, end } = getMonthRange(dateStr, 0);
   const { data } = await client
     .from('entries')
-    .select('date, grab, tip, trips, odometer, oil, note')
+    .select('*')
     .gte('date', start)
     .lte('date', end);
   if (!data) return 0;
@@ -132,7 +132,7 @@ export async function buildGoalsMessage(client: SupabaseClient, todayStr: string
   const [{ data: todayRow }, { data: weekRows }, { data: monthRows }] = await Promise.all([
     client.from('entries').select('*').eq('date', todayStr).maybeSingle(),
     client.from('entries').select('*').gte('date', week.start).lte('date', week.end),
-    client.from('entries').select('date, grab, tip, trips, odometer, oil, note').gte('date', month.start).lte('date', month.end),
+    client.from('entries').select('*').gte('date', month.start).lte('date', month.end),
   ]);
 
   const todayProfit = todayRow ? profit(todayRow as Entry) : 0;
@@ -159,7 +159,10 @@ export async function buildMaintenanceMessage(client: SupabaseClient, todayStr: 
 }
 
 export async function prepareEntryDraft(client: SupabaseClient, rawDraft: ParsedEntryDraft) {
-  const draft: ParsedEntryDraft = { ...rawDraft };
+  const draft: ParsedEntryDraft = {
+    ...rawDraft,
+    tip_system: Number(rawDraft.tip_system) || 0,
+  };
   const [prevOdoInfo, fuelSettings, existingRes] = await Promise.all([
     getLatestOdometerServer(client, draft.date),
     fetchFuelSettingsServer(client),
@@ -171,6 +174,7 @@ export async function prepareEntryDraft(client: SupabaseClient, rawDraft: Parsed
   const isWorkDraft =
     draft.grab > 0 ||
     draft.tip > 0 ||
+    draft.tip_system > 0 ||
     (draft.trips !== null && draft.trips > 0) ||
     (draft.hours !== null && draft.hours > 0);
 
@@ -230,6 +234,7 @@ export async function commitEntryDraft(client: SupabaseClient, draft: ParsedEntr
     date: draft.date,
     grab: Number(draft.grab) || 0,
     tip: Number(draft.tip) || 0,
+    tip_system: Number(draft.tip_system) || 0,
     trips: draft.trips && draft.trips > 0 ? Math.round(draft.trips) : null,
     odometer: draft.odometer && draft.odometer > 0 ? Number(draft.odometer.toFixed(1)) : null,
     distance: draft.distance && draft.distance > 0 ? Number(draft.distance.toFixed(2)) : null,
@@ -264,7 +269,8 @@ export function formatEntryCopyTemplate(draft: ParsedEntryDraft, todayStr: strin
   }
   lines.push(
     `ค่ารอบ ${draft.grab || 0}`,
-    `ทิป ${draft.tip || 0}`,
+    `ทิปมือ ${draft.tip || 0}`,
+    `ทิประบบ ${draft.tip_system || 0}`,
     `งาน ${draft.trips || 0}`,
     `ไมล์ ${draft.odometer || 0}`,
     `ชม ${draft.hours || 0}`,
@@ -294,13 +300,17 @@ export async function prepareEditEntryDraft(
   let baseDraft: ParsedEntryDraft | null = null;
 
   if (pending && pending.date === date) {
-    baseDraft = { ...pending };
+    baseDraft = {
+      ...pending,
+      tip_system: Number(pending.tip_system) || 0,
+    };
   } else if (existing) {
     const row = existing as Entry;
     baseDraft = {
       date: row.date,
       grab: Number(row.grab) || 0,
       tip: Number(row.tip) || 0,
+      tip_system: Number(row.tip_system) || 0,
       trips: row.trips !== null && row.trips !== undefined ? Number(row.trips) : null,
       odometer: row.odometer !== null && row.odometer !== undefined ? Number(row.odometer) : null,
       distance: row.distance !== null && row.distance !== undefined ? Number(row.distance) : null,

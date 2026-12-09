@@ -25,6 +25,7 @@ interface EntryDraft {
   odometerOnlyMode?: boolean;
   grab?: string;
   tip?: string;
+  tipSystem?: string;
   trips?: string;
   prevOdometer?: string;
   prevOdoManual?: boolean;
@@ -62,6 +63,7 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
   const [distManual, setDistManual] = useState<boolean>(false);
   const [grab, setGrab] = useState<string>(() => initialDraft.grab ?? '');
   const [tip, setTip] = useState<string>(() => initialDraft.tip ?? '');
+  const [tipSystem, setTipSystem] = useState<string>(() => initialDraft.tipSystem ?? '');
   const [trips, setTrips] = useState<string>(() => initialDraft.trips ?? '');
   const [prevOdometer, setPrevOdometer] = useState<string>(() => initialDraft.prevOdometer ?? '');
   const [prevOdoManual, setPrevOdoManual] = useState<boolean>(() => initialDraft.prevOdoManual ?? false);
@@ -97,6 +99,7 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
         odometerOnlyMode,
         grab,
         tip,
+        tipSystem,
         trips,
         prevOdometer,
         prevOdoManual,
@@ -118,6 +121,7 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
     odometerOnlyMode,
     grab,
     tip,
+    tipSystem,
     trips,
     prevOdometer,
     prevOdoManual,
@@ -150,9 +154,10 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
   // Preview calculations & mode detection
   const numGrab = parseFloat(grab) || 0;
   const numTip = parseFloat(tip) || 0;
+  const numTipSystem = parseFloat(tipSystem) || 0;
   const numTrips = parseInt(trips, 10) || 0;
   const numOil = parseFloat(oil) || 0;
-  const prevIncome = numGrab + numTip;
+  const prevIncome = numGrab + numTip + numTipSystem;
   const prevProfit = prevIncome - numOil;
 
   const numRealOil = parseFloat(oilReal) || 0;
@@ -168,7 +173,8 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
       ? parseFloat((numCurOdo - numPrevOdo).toFixed(1))
       : null;
 
-  const hasWorkInput = numGrab > 0 || numTip > 0 || numTrips > 0 || (hours !== null && hours > 0);
+  const hasWorkInput =
+    numGrab > 0 || numTip > 0 || numTipSystem > 0 || numTrips > 0 || (hours !== null && hours > 0);
   const hasCurOdo = !isNaN(numCurOdo) && numCurOdo > 0;
   const isOdometerOnly = odometerOnlyMode || (!hasWorkInput && hasCurOdo);
 
@@ -259,7 +265,7 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
 
     const isWorkDayPayload =
       !isOdometerOnly &&
-      (numGrab > 0 || numTip > 0 || numDist > 0 || numOil > 0 || (finalTrips !== null && finalTrips > 0));
+      (numGrab > 0 || numTip > 0 || numTipSystem > 0 || numDist > 0 || numOil > 0 || (finalTrips !== null && finalTrips > 0));
     const finalHours = isOdometerOnly
       ? null
       : hours !== null && hours > 0
@@ -296,13 +302,10 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
           note: note.trim(),
         };
 
-    const payloadWithTrips = {
-      ...basePayload,
-      trips: isOdometerOnly ? null : finalTrips,
-    };
-
     const fullPayload = {
-      ...payloadWithTrips,
+      ...basePayload,
+      tip_system: isOdometerOnly ? 0 : numTipSystem,
+      trips: isOdometerOnly ? null : finalTrips,
       odometer: finalOdometer,
     };
 
@@ -321,26 +324,17 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
         }
       }
 
-      const { error } = await supabase.from('entries').upsert(fullPayload, { onConflict: 'date' });
-      if (error) {
+      const optionalCols = ['tip_system', 'odometer', 'trips'] as const;
+      let currentPayload: Record<string, unknown> = { ...fullPayload };
+      for (let attempt = 0; attempt <= optionalCols.length; attempt++) {
+        const { error } = await supabase.from('entries').upsert(currentPayload, { onConflict: 'date' });
+        if (!error) break;
         const msg = (error.message || '').toLowerCase();
-        if (msg.includes('odometer') && !msg.includes('trips')) {
-          const { error: retryTripsErr } = await supabase.from('entries').upsert(payloadWithTrips, { onConflict: 'date' });
-          if (retryTripsErr) {
-            const retryMsg = (retryTripsErr.message || '').toLowerCase();
-            if (retryMsg.includes('trips')) {
-              const { error: fallbackErr } = await supabase.from('entries').upsert(basePayload, { onConflict: 'date' });
-              if (fallbackErr) throw fallbackErr;
-            } else {
-              throw retryTripsErr;
-            }
-          }
-        } else if (msg.includes('trips') || msg.includes('odometer')) {
-          const { error: fallbackErr } = await supabase.from('entries').upsert(basePayload, { onConflict: 'date' });
-          if (fallbackErr) throw fallbackErr;
-        } else {
-          throw error;
-        }
+        const missing = optionalCols.filter((col) => col in currentPayload && msg.includes(col));
+        if (missing.length === 0) throw error;
+        const nextPayload = { ...currentPayload };
+        for (const col of missing) delete nextPayload[col];
+        currentPayload = nextPayload;
       }
 
       // Confetti burst
@@ -387,6 +381,7 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
       setDistManual(false);
       setGrab('');
       setTip('');
+      setTipSystem('');
       setTrips('');
       setOdometer('');
       setPrevOdoManual(false);
@@ -493,7 +488,7 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
                 />
               </div>
 
-              {/* Tip */}
+              {/* Tip (Hand) */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   👋 Tip มือ (บาท)
@@ -509,8 +504,24 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
                 />
               </div>
 
-              {/* Trips Count (จำนวนงาน) */}
+              {/* System Tip (ทิประบบ) */}
               <div>
+                <label className="block text-xs font-bold text-sky-700 dark:text-sky-300 mb-1">
+                  📱 ทิประบบ (บาท)
+                </label>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  placeholder="0.00"
+                  value={tipSystem}
+                  onChange={(e) => setTipSystem(e.target.value)}
+                  className="w-full rounded-xl border border-sky-200 bg-sky-50/40 px-3.5 py-2.5 text-base sm:text-sm font-bold text-sky-700 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-300 transition"
+                />
+              </div>
+
+              {/* Trips Count (จำนวนงาน) */}
+              <div className="sm:col-span-2">
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                   🛵 จำนวนงานที่วิ่งได้ (งาน)
                 </label>

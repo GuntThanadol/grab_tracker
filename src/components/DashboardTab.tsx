@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Entry, UserRole } from '@/types';
-import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, formatDuration, workOil, workDistance, workHours } from '@/lib/utils';
+import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, formatDuration, workOil, workDistance, workHours, tipSystemValue } from '@/lib/utils';
 import { TrendingUp, Fuel, Bike, Wallet, ArrowDownRight, Clock, Award, DollarSign, CalendarCheck, PackageCheck } from 'lucide-react';
 import AnalyticsCharts from './AnalyticsCharts';
 
@@ -16,6 +16,7 @@ export default function DashboardTab({ entries, userRole }: DashboardTabProps) {
   const workRows = entries.filter(isWorkDay);
   const totalGrab = entries.reduce((s, r) => s + (Number(r.grab) || 0), 0);
   const totalTip = entries.reduce((s, r) => s + (Number(r.tip) || 0), 0);
+  const totalTipSystem = entries.reduce((s, r) => s + tipSystemValue(r), 0);
   const totalIncome = entries.reduce((s, r) => s + income(r), 0);
   const totalTrips = entries.reduce((s, r) => s + tripsCount(r), 0);
   const totalOil = entries.reduce((s, r) => s + workOil(r), 0);
@@ -82,10 +83,20 @@ export default function DashboardTab({ entries, userRole }: DashboardTabProps) {
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
             <span>Tip มือรวม</span>
-            <span className="text-amber-500 font-bold">👋 ทิป</span>
+            <span className="text-amber-500 font-bold">👋 ทิปมือ</span>
           </div>
           <div className="mt-2 text-xl sm:text-2xl font-black text-amber-600 dark:text-amber-400">{fmt(totalTip)}</div>
           <div className="mt-1 text-xs text-slate-400">บาท</div>
+        </div>
+
+        {/* 2b. System Tips */}
+        <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-4 shadow-sm dark:border-sky-900/50 dark:bg-sky-950/20">
+          <div className="flex items-center justify-between text-xs font-medium text-sky-800 dark:text-sky-300">
+            <span>ทิประบบรวม</span>
+            <span className="text-sky-600 dark:text-sky-400 font-bold">📱 ทิประบบ</span>
+          </div>
+          <div className="mt-2 text-xl sm:text-2xl font-black text-sky-600 dark:text-sky-400">{fmt(totalTipSystem)}</div>
+          <div className="mt-1 text-xs text-sky-600/80 dark:text-sky-400/80">บาท (ทิปในแอป Grab)</div>
         </div>
 
         {/* 3. Total Income */}
@@ -95,7 +106,7 @@ export default function DashboardTab({ entries, userRole }: DashboardTabProps) {
             <DollarSign className="h-4 w-4 text-emerald-500" />
           </div>
           <div className="mt-2 text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400">{fmt(totalIncome)}</div>
-          <div className="mt-1 text-xs text-slate-400">บาท (Grab + Tip)</div>
+          <div className="mt-1 text-xs text-slate-400">บาท (Grab + ทิปมือ + ทิประบบ)</div>
         </div>
 
         {/* 4. Total Trips (จำนวนงานรวม) */}
