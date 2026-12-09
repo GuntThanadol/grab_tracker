@@ -37,6 +37,11 @@ export const checkHasAnyInc = (n: string | null | undefined): boolean => {
   return checkHasSpecialInc(n) || checkHasGemInc(n) || n.includes('อิน');
 };
 
+const fmtCompact = (n: number): string => {
+  if (!Number.isFinite(n)) return '0';
+  return n.toLocaleString('th-TH', { maximumFractionDigits: 2 });
+};
+
 export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole }: HistoryTabProps) {
   const isGuest = userRole === 'guest';
   const [searchTerm, setSearchTerm] = useState('');
@@ -862,35 +867,31 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
       {/* Table Card */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="overflow-x-auto -webkit-overflow-scrolling-touch">
-          <table className="w-full text-left text-xs sm:text-sm border-collapse">
+          <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
-                <th className="sticky left-0 z-20 bg-slate-100 dark:bg-slate-800 px-3.5 py-3 shadow-[1px_0_0_0_#e2e8f0] dark:shadow-[1px_0_0_0_#334155]">วันที่</th>
-                <th className="px-3 py-3 text-right text-violet-600 dark:text-violet-400">จำนวนงาน</th>
-                <th className="px-3 py-3 text-right">Grab (฿)</th>
-                <th className="px-3 py-3 text-right">Tip มือ (฿)</th>
-                <th className="px-3 py-3 text-right text-sky-600 dark:text-sky-400">ทิประบบ (฿)</th>
-                <th className="px-3 py-3 text-right text-orange-600 dark:text-orange-400">รวมทิป (฿)</th>
-                <th className="px-3 py-3 text-right font-bold text-emerald-600 dark:text-emerald-400">รวม (฿)</th>
-                <th className="px-3 py-3 text-right">ระยะทาง (กม.)</th>
-                <th className="px-3 py-3 text-right text-rose-500">น้ำมัน (฿)</th>
+              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
+                <th className="sticky left-0 z-20 bg-slate-100 dark:bg-slate-800 px-2.5 py-2.5 whitespace-nowrap border-r border-slate-200 dark:border-slate-700 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.06)] dark:shadow-[2px_0_4px_-1px_rgba(0,0,0,0.35)]">วันที่</th>
+                <th className="px-2 py-2.5 whitespace-nowrap text-right text-violet-600 dark:text-violet-400">งาน</th>
+                <th className="px-2 py-2.5 whitespace-nowrap text-right">Grab (฿)</th>
+                <th className="px-2 py-2.5 whitespace-nowrap text-right text-orange-600 dark:text-orange-400">ทิป (฿)</th>
+                <th className="px-2 py-2.5 whitespace-nowrap text-right font-bold text-emerald-600 dark:text-emerald-400">รวม (฿)</th>
+                <th className="px-2 py-2.5 whitespace-nowrap text-right">ระยะทาง</th>
+                <th className="px-2 py-2.5 whitespace-nowrap text-right text-rose-500">{isGuest ? 'น้ำมัน (฿)' : 'น้ำมัน / เติม'}</th>
+                {!isGuest && <th className="px-2 py-2.5 whitespace-nowrap text-right">ถอน / เครดิต</th>}
+                <th className="px-2 py-2.5 whitespace-nowrap text-right">ชม.</th>
+                <th className="px-2 py-2.5 whitespace-nowrap text-right font-black">กำไรสุทธิ</th>
+                {!isGuest && <th className="px-2 py-2.5 whitespace-nowrap">หมายเหตุ</th>}
                 {!isGuest && (
-                  <>
-                    <th className="px-3 py-3 text-right">เติมจริง (฿)</th>
-                    <th className="px-3 py-3 text-right">เครดิต (฿)</th>
-                    <th className="px-3 py-3 text-right">ถอน (฿)</th>
-                  </>
+                  <th className="sticky right-0 z-20 bg-slate-100 dark:bg-slate-800 px-2 py-2.5 text-center whitespace-nowrap border-l border-slate-200 dark:border-slate-700 shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.06)] dark:shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.35)]">
+                    จัดการ
+                  </th>
                 )}
-                <th className="px-3 py-3 text-right">ชม.</th>
-                <th className="px-3 py-3 text-right font-black">กำไรสุทธิ</th>
-                {!isGuest && <th className="px-3 py-3">หมายเหตุ</th>}
-                {!isGuest && <th className="px-3 py-3 text-center">จัดการ</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredEntries.length === 0 ? (
                 <tr>
-                  <td colSpan={isGuest ? 11 : 16} className="py-12 text-center text-slate-400">
+                  <td colSpan={isGuest ? 9 : 12} className="py-12 text-center text-slate-400">
                     ไม่พบรายการข้อมูลตามตัวกรอง
                   </td>
                 </tr>
@@ -905,21 +906,37 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                   const wOil = workOil(r);
                   const wHours = workHours(r);
                   const distVal = wDist > 0 ? wDist.toFixed(1) : '—';
+                  const handTip = Number(r.tip) || 0;
+                  const sysTip = tipSystemValue(r);
+                  const allTip = totalTipValue(r);
+                  const oilReal = Number(r.oil_real) || 0;
+                  const withdrawVal = Number(r.withdraw) || 0;
+                  const creditVal = Number(r.credit) || 0;
 
                   return (
                     <tr
                       key={r.id}
                       className={`group hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition ${
-                        isW ? '' : 'opacity-70 bg-slate-50/30 dark:bg-slate-900/40'
+                        isW ? '' : 'bg-slate-50/60 dark:bg-slate-900/50 text-slate-400 dark:text-slate-500'
                       }`}
                     >
-                      <td className="sticky left-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-slate-850 whitespace-nowrap px-3.5 py-3 text-slate-900 dark:text-white shadow-[1px_0_0_0_#f1f5f9] dark:shadow-[1px_0_0_0_#1e293b]">
-                        <div className="font-bold text-sm tracking-wide text-emerald-700 dark:text-emerald-400 font-mono">{fmtDateSlash(r.date)}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">{fmtDateTh(r.date)}</div>
+                      <td
+                        className={`sticky left-0 z-10 ${
+                          isW ? 'bg-white dark:bg-slate-900' : 'bg-slate-50 dark:bg-slate-900'
+                        } group-hover:bg-slate-50 dark:group-hover:bg-slate-800 whitespace-nowrap px-2.5 py-2 text-slate-900 dark:text-white border-r border-slate-100 dark:border-slate-800 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.04)] dark:shadow-[2px_0_4px_-1px_rgba(0,0,0,0.3)]`}
+                      >
+                        <div
+                          className={`text-xs font-bold tracking-wide font-mono ${
+                            isW ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {fmtDateSlash(r.date)}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">{fmtDateTh(r.date)}</div>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right font-bold text-violet-700 dark:text-violet-300">
+                      <td className="whitespace-nowrap px-2 py-2 text-right font-bold text-violet-600 dark:text-violet-400">
                         {tCount > 0 ? (
-                          <span className="inline-flex items-center justify-end gap-1 rounded-md bg-violet-50 px-2 py-0.5 text-xs font-bold text-violet-700 dark:bg-violet-950/60 dark:text-violet-300 font-mono">
+                          <span className="inline-flex items-center justify-end gap-1 rounded-md bg-violet-50 px-1.5 py-0.5 text-[11px] font-bold text-violet-700 dark:bg-violet-950/60 dark:text-violet-300 font-mono">
                             <span>{tCount}</span>
                             <span className="text-[10px] font-medium">งาน</span>
                           </span>
@@ -927,52 +944,58 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                           <span className="text-slate-300 font-normal">—</span>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right font-medium">
-                        {Number(r.grab) > 0 ? fmt(r.grab) : <span className="text-slate-300">—</span>}
+                      <td className="whitespace-nowrap px-2 py-2 text-right font-mono font-medium">
+                        {Number(r.grab) > 0 ? fmt(r.grab) : <span className="text-slate-300 font-sans font-normal">—</span>}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right font-medium">
-                        {Number(r.tip) > 0 ? (
-                          <span className="inline-flex items-center justify-end gap-1 font-bold text-amber-600 dark:text-amber-400 font-mono">
-                            <span className="text-xs">🎁</span>
-                            <span>{fmt(r.tip)}</span>
-                          </span>
-                        ) : (
+                      <td
+                        className="whitespace-nowrap px-2 py-2 text-right text-orange-600 dark:text-orange-400 font-medium"
+                        title={allTip > 0 ? `รวมทิป ${fmt(allTip)} ฿ (มือ ${fmt(handTip)} ฿ / ระบบ ${fmt(sysTip)} ฿)` : undefined}
+                      >
+                        {allTip <= 0 ? (
                           <span className="text-slate-300">—</span>
+                        ) : handTip > 0 && sysTip > 0 ? (
+                          <div className="flex flex-col items-end">
+                            <span className="inline-flex items-center justify-end gap-0.5 rounded bg-orange-50 px-1.5 py-0.5 text-[11px] font-bold text-orange-700 dark:bg-orange-950/60 dark:text-orange-300 font-mono">
+                              <span>✨</span>
+                              <span>{fmt(allTip)}</span>
+                            </span>
+                            <div className="text-[10px] font-mono leading-tight mt-0.5 whitespace-nowrap">
+                              <span className="text-amber-600 dark:text-amber-400">มือ {fmtCompact(handTip)}</span>
+                              <span className="mx-0.5 text-slate-300 dark:text-slate-600">·</span>
+                              <span className="text-sky-600 dark:text-sky-400">ระบบ {fmtCompact(sysTip)}</span>
+                            </div>
+                          </div>
+                        ) : handTip > 0 ? (
+                          <div className="flex flex-col items-end">
+                            <span className="inline-flex items-center justify-end gap-0.5 text-xs font-bold text-amber-600 dark:text-amber-400 font-mono">
+                              <span>🎁</span>
+                              <span>{fmt(handTip)}</span>
+                            </span>
+                            <div className="text-[10px] text-amber-600/80 dark:text-amber-400/80 leading-tight">ทิปมือ</div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col items-end">
+                            <span className="inline-flex items-center justify-end gap-0.5 rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-bold text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 font-mono">
+                              <span>📱</span>
+                              <span>{fmt(sysTip)}</span>
+                            </span>
+                            <div className="text-[10px] text-sky-600/80 dark:text-sky-400/80 leading-tight">ทิประบบ</div>
+                          </div>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right font-medium">
-                        {tipSystemValue(r) > 0 ? (
-                          <span className="inline-flex items-center justify-end gap-1 rounded-md bg-sky-50 px-2 py-0.5 text-xs font-bold text-sky-700 dark:bg-sky-950/60 dark:text-sky-300 font-mono">
-                            <span>📱</span>
-                            <span>{fmt(tipSystemValue(r))}</span>
-                          </span>
-                        ) : (
-                          <span className="text-slate-300">—</span>
-                        )}
+                      <td className="whitespace-nowrap px-2 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        {isOdoOnly ? <span className="text-slate-300 font-sans font-normal">—</span> : fmt(income(r))}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right font-medium">
-                        {totalTipValue(r) > 0 ? (
-                          <span className="inline-flex items-center justify-end gap-1 rounded-md bg-orange-50 px-2 py-0.5 text-xs font-bold text-orange-700 dark:bg-orange-950/60 dark:text-orange-300 font-mono">
-                            <span>✨</span>
-                            <span>{fmt(totalTipValue(r))}</span>
-                          </span>
-                        ) : (
-                          <span className="text-slate-300">—</span>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right font-bold text-emerald-600 dark:text-emerald-400">
-                        {isOdoOnly ? <span className="text-slate-300 font-normal">—</span> : fmt(income(r))}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right font-bold text-blue-600 dark:text-blue-400">
+                      <td className="whitespace-nowrap px-2 py-2 text-right font-bold text-blue-600 dark:text-blue-400">
                         {isGuest ? (
                           distVal !== '—' ? (
-                            <div>{distVal} กม.</div>
+                            <div className="font-mono">{distVal} กม.</div>
                           ) : (
                             <span className="text-slate-300 font-normal">—</span>
                           )
                         ) : isOdoOnly && odoVal !== null ? (
                           <div className="flex flex-col items-end gap-0.5">
-                            <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-mono">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 text-[11px] font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-mono">
                               <span>📟</span>
                               <span>{odoVal.toLocaleString('th-TH')} กม.</span>
                             </span>
@@ -982,7 +1005,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                           </div>
                         ) : distVal !== '—' ? (
                           <div>
-                            <div>{distVal} กม.</div>
+                            <div className="font-mono">{distVal} กม.</div>
                             {odoVal !== null && (
                               <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500 font-mono">
                                 ไมล์ {odoVal.toLocaleString('th-TH')}
@@ -997,29 +1020,49 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                           <span className="text-slate-300 font-normal">—</span>
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right font-medium text-rose-600 dark:text-rose-400">
-                        {wOil > 0 ? fmt(wOil) : <span className="text-slate-300">—</span>}
+                      <td className="whitespace-nowrap px-2 py-2 text-right text-rose-500">
+                        {wOil <= 0 && (isGuest || oilReal <= 0) ? (
+                          <span className="text-slate-300">—</span>
+                        ) : (
+                          <div className="flex flex-col items-end">
+                            {wOil > 0 && (
+                              <div className="font-medium text-rose-600 dark:text-rose-400 font-mono">{fmt(wOil)}</div>
+                            )}
+                            {!isGuest && oilReal > 0 && (
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono leading-tight">
+                                เติม {fmt(oilReal)}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </td>
                       {!isGuest && (
-                        <>
-                          <td className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-400">
-                            {Number(r.oil_real) > 0 ? fmt(r.oil_real) : <span className="text-slate-300">—</span>}
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-400">
-                            {Number(r.credit) > 0 ? fmt(r.credit) : <span className="text-slate-300">—</span>}
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-400">
-                            {Number(r.withdraw) > 0 ? fmt(r.withdraw) : <span className="text-slate-300">—</span>}
-                          </td>
-                        </>
+                        <td className="whitespace-nowrap px-2 py-2 text-right">
+                          {withdrawVal <= 0 && creditVal <= 0 ? (
+                            <span className="text-slate-300">—</span>
+                          ) : (
+                            <div className="flex flex-col items-end">
+                              {withdrawVal > 0 && (
+                                <div className="font-medium text-slate-700 dark:text-slate-300 font-mono">
+                                  ถอน {fmt(withdrawVal)}
+                                </div>
+                              )}
+                              {creditVal > 0 && (
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-mono leading-tight">
+                                  เครดิต {fmt(creditVal)}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </td>
                       )}
                       <td
-                        className="whitespace-nowrap px-3 py-3 text-right text-slate-600 dark:text-slate-300 font-medium"
+                        className="whitespace-nowrap px-2 py-2 text-right text-slate-600 dark:text-slate-300 font-mono font-medium"
                         title={wHours > 0 ? `${wHours.toFixed(2)} ชม.` : undefined}
                       >
-                        {wHours > 0 ? formatDuration(wHours, 'short') : <span className="text-slate-300">—</span>}
+                        {wHours > 0 ? formatDuration(wHours, 'short') : <span className="text-slate-300 font-sans font-normal">—</span>}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-right">
+                      <td className="whitespace-nowrap px-2 py-2 text-right font-black">
                         {isOdoOnly ? (
                           <span
                             className="text-xs font-medium text-slate-400 dark:text-slate-500"
@@ -1028,13 +1071,13 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                             —
                           </span>
                         ) : (
-                          <span className={`font-black ${p >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
+                          <span className={`font-mono font-black ${p >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
                             {fmt(p)}
                           </span>
                         )}
                       </td>
                       {!isGuest && (
-                        <td className="max-w-[170px] px-3 py-3 text-xs text-slate-500 dark:text-slate-400" title={r.note || ''}>
+                        <td className="max-w-[140px] px-2 py-2 text-[11px] text-slate-500 dark:text-slate-400" title={r.note || ''}>
                           {r.note ? (
                             <div className="flex items-center gap-1 flex-wrap">
                               {checkHasSpecialInc(r.note) && (
@@ -1055,18 +1098,22 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                         </td>
                       )}
                       {!isGuest && (
-                        <td className="whitespace-nowrap px-3 py-3 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
+                        <td
+                          className={`sticky right-0 z-10 ${
+                            isW ? 'bg-white dark:bg-slate-900' : 'bg-slate-50 dark:bg-slate-900'
+                          } group-hover:bg-slate-50 dark:group-hover:bg-slate-800 whitespace-nowrap px-1.5 py-2 text-center border-l border-slate-100 dark:border-slate-800 shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.04)] dark:shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.3)]`}
+                        >
+                          <div className="flex items-center justify-center gap-0.5">
                             <button
                               onClick={() => handleSendLine(r)}
                               disabled={sendingLineId === r.id}
                               title="ส่งสรุปยอดวันนี้เข้า LINE"
-                              className="rounded-lg p-2 text-slate-500 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-950/50 transition active:scale-95 disabled:opacity-50"
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-950/50 transition active:scale-95 disabled:opacity-50"
                             >
                               {sendingLineId === r.id ? (
-                                <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
                               ) : (
-                                <Send className="h-4 w-4" />
+                                <Send className="h-3.5 w-3.5" />
                               )}
                             </button>
                             <button
@@ -1080,16 +1127,16 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                                 })
                               }
                               title="แก้ไขข้อมูล"
-                              className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-emerald-600 dark:hover:bg-slate-800 transition active:scale-95"
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-emerald-600 dark:hover:bg-slate-800 transition active:scale-95"
                             >
-                              <Edit2 className="h-4 w-4" />
+                              <Edit2 className="h-3.5 w-3.5" />
                             </button>
                             <button
                               onClick={() => setDeleteConfirmId(r.id)}
                               title="ลบข้อมูล"
-                              className="rounded-lg p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 transition active:scale-95"
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 transition active:scale-95"
                             >
-                              <Trash2 className="h-4 w-4" />
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
                         </td>

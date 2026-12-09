@@ -223,7 +223,11 @@ export default function HomePage() {
       />
 
       {/* Main Content Area */}
-      <main className="mx-auto max-w-7xl px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6">
+      <main
+        className={`mx-auto px-3 sm:px-5 lg:px-6 pt-4 sm:pt-6 transition-[max-width] duration-200 ${
+          activeTab === 'history' ? 'max-w-[1600px]' : 'max-w-7xl'
+        }`}
+      >
         {activeTab === 'dashboard' && <DashboardTab entries={entries} userRole={userRole} />}
         {userRole === 'admin' && (
           <div className={activeTab === 'entry' ? 'block' : 'hidden'}>
