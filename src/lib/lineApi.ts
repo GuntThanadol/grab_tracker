@@ -177,3 +177,94 @@ export async function showLineLoadingAnimation(
     body: JSON.stringify({ chatId, loadingSeconds: clamped }),
   }).catch(() => {});
 }
+
+const VALID_GEMINI_AUDIO_MIME_TYPES = new Set([
+  'audio/wav',
+  'audio/mp3',
+  'audio/aiff',
+  'audio/aac',
+  'audio/ogg',
+  'audio/flac',
+  'audio/mpeg',
+  'audio/m4a',
+  'audio/l16',
+  'audio/opus',
+  'audio/alaw',
+  'audio/mulaw',
+  'audio/webm',
+]);
+
+function normalizeLineAudioMimeType(rawContentType: string | null): string {
+  if (!rawContentType) return 'audio/m4a';
+  const base = rawContentType.split(';')[0].trim().toLowerCase();
+  if (base === 'audio/x-m4a' || base === 'audio/mp4' || base === 'video/mp4') {
+    return 'audio/m4a';
+  }
+  if (VALID_GEMINI_AUDIO_MIME_TYPES.has(base)) {
+    return base;
+  }
+  return 'audio/m4a';
+}
+
+/**
+ * Downloads binary content (e.g. voice audio) for a LINE message ID with timeout and size limits.
+ */
+export async function downloadLineMessageContent(
+  messageId: string,
+  accessToken = process.env.LINE_CHANNEL_ACCESS_TOKEN?.trim(),
+  maxBytes = 5 * 1024 * 1024
+): Promise<{ ok: boolean; buffer?: Buffer; mimeType?: string; sizeBytes?: number; error?: string }> {
+  if (!messageId || !accessToken) {
+    return { ok: false, error: 'ยังไม่ได้ระบุ messageId หรือ LINE_CHANNEL_ACCESS_TOKEN' };
+  }
+
+  try {
+    const res = await fetch(
+      `https://api-data.line.me/v2/bot/message/${encodeURIComponent(messageId)}/content`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+        signal: AbortSignal.timeout(10000),
+      }
+    );
+
+    if (!res.ok) {
+      return { ok: false, error: `LINE Content API Error (${res.status})` };
+    }
+
+    const contentLengthHeader = res.headers.get('content-length');
+    if (contentLengthHeader) {
+      const declaredSize = Number(contentLengthHeader);
+      if (Number.isFinite(declaredSize) && declaredSize > maxBytes) {
+        await res.body?.cancel().catch(() => {});
+        return {
+          ok: false,
+          sizeBytes: declaredSize,
+          error: `ไฟล์มีขนาดใหญ่เกินกำหนด (${declaredSize} bytes)`,
+        };
+      }
+    }
+
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.byteLength > maxBytes) {
+      return {
+        ok: false,
+        sizeBytes: buffer.byteLength,
+        error: `ไฟล์มีขนาดใหญ่เกินกำหนด (${buffer.byteLength} bytes)`,
+      };
+    }
+
+    const mimeType = normalizeLineAudioMimeType(res.headers.get('content-type'));
+    return {
+      ok: true,
+      buffer,
+      mimeType,
+      sizeBytes: buffer.byteLength,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'ไม่สามารถดาวน์โหลดไฟล์จาก LINE ได้';
+    return { ok: false, error: message };
+  }
+}

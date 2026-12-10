@@ -112,6 +112,9 @@ create table if not exists public.bot_settings (
     last_notified_oil_date text default '',
     last_weekly_report_date text default '',
     pending_draft jsonb,
+    pending_action jsonb,
+    last_undo_snapshot jsonb,
+    chat_memory jsonb default '[]'::jsonb,
     updated_at timestamptz default now(),
     constraint bot_settings_single_row check (id = 1)
 );

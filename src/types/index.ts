@@ -31,6 +31,30 @@ export type TabType = 'dashboard' | 'entry' | 'history' | 'monthly';
 
 export type UserRole = 'admin' | 'guest';
 
+export interface PendingBotAction {
+  type: 'upsert_entry' | 'delete_entry';
+  date: string;
+  draft?: Record<string, unknown>;
+  target_entry?: Entry | null;
+  transcript?: string;
+  created_at: string;
+}
+
+export interface BotUndoSnapshot {
+  action: 'create' | 'update' | 'delete';
+  date: string;
+  before: Entry | null;
+  after: Entry | null;
+  summary: string;
+  committed_at: string;
+}
+
+export interface BotChatMemoryTurn {
+  role: 'user' | 'model';
+  text: string;
+  ts: string;
+}
+
 export interface BotSettings {
   id?: number;
   daily_goal: number;
@@ -44,5 +68,8 @@ export interface BotSettings {
   last_notified_oil_date?: string;
   last_weekly_report_date?: string;
   pending_draft?: Record<string, unknown> | null;
+  pending_action?: PendingBotAction | null;
+  last_undo_snapshot?: BotUndoSnapshot | null;
+  chat_memory?: BotChatMemoryTurn[] | null;
   updated_at?: string;
 }

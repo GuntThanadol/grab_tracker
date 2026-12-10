@@ -4,7 +4,7 @@ import { income, profit, tripsCount, tipSystemValue, totalTipValue, odometerValu
 
 type CellValue = string | number | boolean | null | undefined;
 
-export function exportEntriesToExcel(entries: Entry[]): void {
+export function buildEntriesWorkbook(entries: Entry[]): XLSX.WorkBook {
   const wsData = [
     [
       'วันที่',
@@ -47,7 +47,17 @@ export function exportEntriesToExcel(entries: Entry[]): void {
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.aoa_to_sheet(wsData);
   XLSX.utils.book_append_sheet(wb, ws, 'บัญชีรายวัน');
+  return wb;
+}
+
+export function exportEntriesToExcel(entries: Entry[]): void {
+  const wb = buildEntriesWorkbook(entries);
   XLSX.writeFile(wb, `Grab_Tracker_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+export function buildEntriesWorkbookBuffer(entries: Entry[]): Buffer {
+  const wb = buildEntriesWorkbook(entries);
+  return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
 }
 
 function toFloat(val: CellValue): number {

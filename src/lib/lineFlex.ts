@@ -7,6 +7,7 @@ import {
   income,
   profit,
   tipSystemValue,
+  totalTipValue,
   tripsCount,
   odometerValue,
   formatDuration,
@@ -26,6 +27,7 @@ export interface DailyFlexOptions {
   botSettings?: BotSettings;
   monthlyProfit?: number;
   includeQuickActions?: boolean;
+  includeUndoButton?: boolean;
 }
 
 export interface ParsedEntryDraft {
@@ -112,6 +114,33 @@ function buildProgressBar(pct: number, fillColor: string, trackColor = '#e2e8f0'
   };
 }
 
+function buildTranscriptBanner(transcript?: string): Record<string, unknown>[] {
+  const clean = transcript?.trim();
+  if (!clean) return [];
+  return [
+    {
+      type: 'box',
+      layout: 'vertical',
+      margin: 'md',
+      backgroundColor: '#eff6ff',
+      cornerRadius: '12px',
+      paddingAll: '12px',
+      borderColor: '#bfdbfe',
+      borderWidth: '1px',
+      contents: [
+        {
+          type: 'text',
+          text: `🎙️ ฟังได้: "${clean}"`,
+          size: 'xs',
+          color: '#1e40af',
+          weight: 'bold',
+          wrap: true,
+        },
+      ],
+    },
+  ];
+}
+
 /**
  * Evaluates maintenance intervals & tax countdown against latest odometer and today's Bangkok date.
  */
@@ -185,6 +214,7 @@ export function generateGrabFlexMessage(
   const appUrl = opts.appUrl || DEFAULT_APP_URL;
   const botSettings = opts.botSettings;
   const includeQuickActions = opts.includeQuickActions !== false;
+  const includeUndoButton = Boolean(opts.includeUndoButton);
 
   const inc = income(entry);
   const p = profit(entry);
@@ -296,6 +326,33 @@ export function generateGrabFlexMessage(
       contents: odoRows,
     });
 
+    const odoFooterContents: Record<string, unknown>[] = [];
+    if (includeUndoButton) {
+      odoFooterContents.push({
+        type: 'button',
+        action: {
+          type: 'postback',
+          label: '↩️ ย้อนกลับล่าสุด',
+          data: 'a=undo_last',
+          displayText: '↩️ ย้อนกลับรายการล่าสุด',
+        },
+        style: 'secondary',
+        height: 'sm',
+      });
+    }
+    odoFooterContents.push({
+      type: 'button',
+      action: {
+        type: 'uri',
+        label: '📊 เปิดเว็บ Tracker',
+        uri: appUrl,
+      },
+      style: 'primary',
+      color: '#2563eb',
+      height: 'sm',
+      ...(odoFooterContents.length > 0 ? { margin: 'sm' } : {}),
+    });
+
     return {
       type: 'flex',
       altText: `📟 บันทึกเลขไมล์วันที่ ${fmtDateSlash(entry.date)}: ${odo.toLocaleString('th-TH')} กม. (ไม่ได้วิ่งงาน)`,
@@ -350,19 +407,7 @@ export function generateGrabFlexMessage(
           paddingStart: '20px',
           paddingEnd: '20px',
           paddingBottom: '16px',
-          contents: [
-            {
-              type: 'button',
-              action: {
-                type: 'uri',
-                label: '📊 เปิดดูระบบ Grab Tracker',
-                uri: appUrl,
-              },
-              style: 'primary',
-              color: '#2563eb',
-              height: 'sm',
-            },
-          ],
+          contents: odoFooterContents,
         },
         styles: {
           footer: {
@@ -651,20 +696,35 @@ export function generateGrabFlexMessage(
     type: 'button',
     action: {
       type: 'postback',
-      label: '✏️ แก้ไข / เพิ่มข้อมูลนี้',
+      label: '✏️ แก้ไขข้อมูลนี้',
       data: `a=edit_entry&d=${entry.date}`,
       displayText: `✏️ แก้ไขข้อมูลวันที่ ${fmtDateSlash(entry.date)}`,
     },
     style: 'secondary',
     height: 'sm',
-    margin: 'sm',
+    ...(footerContents.length > 0 ? { margin: 'sm' } : {}),
   });
+
+  if (includeUndoButton) {
+    footerContents.push({
+      type: 'button',
+      action: {
+        type: 'postback',
+        label: '↩️ ย้อนกลับล่าสุด',
+        data: 'a=undo_last',
+        displayText: '↩️ ย้อนกลับรายการล่าสุด',
+      },
+      style: 'secondary',
+      height: 'sm',
+      margin: 'sm',
+    });
+  }
 
   footerContents.push({
     type: 'button',
     action: {
       type: 'uri',
-      label: '📊 เปิดดูระบบ Grab Tracker',
+      label: '📊 เปิดเว็บ Tracker',
       uri: appUrl,
     },
     style: 'primary',
@@ -1059,7 +1119,8 @@ export function generateEntryPreviewFlex(
   draft: ParsedEntryDraft,
   prevOdoInfo: { odometer: number; date: string } | null,
   isExistingDate: boolean,
-  confirmPostbackData: string
+  confirmData: string,
+  transcript?: string
 ) {
   const tipSys = Number(draft.tip_system) || 0;
   const isOdoOnlyDraft =
@@ -1274,6 +1335,7 @@ export function generateEntryPreviewFlex(
                   },
                 ],
               },
+          ...buildTranscriptBanner(transcript),
           {
             type: 'box',
             layout: 'vertical',
@@ -1320,7 +1382,7 @@ export function generateEntryPreviewFlex(
                 action: {
                   type: 'postback',
                   label: '✅ ยืนยันบันทึก',
-                  data: confirmPostbackData,
+                  data: confirmData,
                   displayText: '✅ ยืนยันบันทึกข้อมูล',
                 },
                 style: 'primary',
@@ -1339,6 +1401,361 @@ export function generateEntryPreviewFlex(
               displayText: '✏️ แก้ไขข้อมูลก่อนบันทึก',
             },
             style: 'secondary',
+            height: 'sm',
+          },
+        ],
+      },
+    },
+  };
+}
+
+/**
+ * Generates a Delete Confirmation Flex Card before deleting a daily entry.
+ */
+export function generateDeletePreviewFlex(
+  entry: Entry,
+  confirmData: string,
+  transcript?: string
+) {
+  const trips = tripsCount(entry);
+  const totalTip = totalTipValue(entry);
+  const p = profit(entry);
+  const odo = odometerValue(entry);
+  const isOdoOnly = isOdometerOnlyEntry(entry);
+
+  const rows: Record<string, unknown>[] = [
+    buildRow('📅 วันที่', fmtDateTh(entry.date), '#0f172a'),
+    buildRow('📦 จำนวนงาน', trips > 0 ? `${trips} งาน` : '—', '#6d28d9'),
+    buildRow('🛵 ค่ารอบ Grab', `${fmt(entry.grab)} ฿`, '#0f172a'),
+    buildRow('🎁 ทิปทั้งหมด', `${fmt(totalTip)} ฿`, '#0f172a'),
+    buildRow(
+      '💰 กำไรสุทธิ',
+      isOdoOnly ? '— (เฉพาะไมล์)' : `${p >= 0 ? '+' : ''}${fmt(p)} ฿`,
+      isOdoOnly ? '#64748b' : p >= 0 ? '#00b14f' : '#ef4444'
+    ),
+    buildRow('📟 เลขไมล์', odo !== null ? `${odo.toLocaleString('th-TH')} กม.` : '—', '#2563eb'),
+  ];
+
+  if (entry.note && entry.note.trim()) {
+    rows.push(buildRow('📝 หมายเหตุ', entry.note.trim(), '#475569', '#64748b', false));
+  }
+
+  return {
+    type: 'flex',
+    altText: `🗑️ ยืนยันลบข้อมูลวันที่ ${fmtDateSlash(entry.date)}`,
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#dc2626',
+        paddingAll: '18px',
+        contents: [
+          { type: 'text', text: 'CONFIRM DELETE', color: '#fecaca', size: 'xxs', weight: 'bold' },
+          {
+            type: 'text',
+            text: '🗑️ ยืนยันลบข้อมูลรายวัน',
+            color: '#ffffff',
+            size: 'lg',
+            weight: 'bold',
+            margin: 'xs',
+          },
+          {
+            type: 'text',
+            text: `⚠️ ข้อมูลวันที่ ${fmtDateSlash(entry.date)} จะถูกลบออกจากระบบ`,
+            color: '#fef2f2',
+            size: 'xs',
+            wrap: true,
+            margin: 'xs',
+          },
+        ],
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#f8fafc',
+        paddingAll: '18px',
+        contents: [
+          {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#fef2f2',
+            cornerRadius: '12px',
+            paddingAll: '12px',
+            borderColor: '#fecaca',
+            borderWidth: '1px',
+            contents: [
+              {
+                type: 'text',
+                text: '⚠️ กรุณาตรวจสอบรายละเอียดก่อนยืนยันการลบ (กู้คืนได้ด้วย Undo)',
+                size: 'xs',
+                color: '#b91c1c',
+                weight: 'bold',
+                wrap: true,
+              },
+            ],
+          },
+          ...buildTranscriptBanner(transcript),
+          {
+            type: 'box',
+            layout: 'vertical',
+            margin: 'md',
+            spacing: 'sm',
+            backgroundColor: '#ffffff',
+            cornerRadius: '14px',
+            paddingAll: '14px',
+            borderColor: '#e2e8f0',
+            borderWidth: '1px',
+            contents: rows,
+          },
+        ],
+      },
+      footer: {
+        type: 'box',
+        layout: 'horizontal',
+        spacing: 'sm',
+        backgroundColor: '#f8fafc',
+        paddingStart: '18px',
+        paddingEnd: '18px',
+        paddingBottom: '16px',
+        contents: [
+          {
+            type: 'button',
+            action: {
+              type: 'postback',
+              label: '❌ ยกเลิก',
+              data: 'a=cancel',
+              displayText: '❌ ยกเลิกการลบ',
+            },
+            style: 'secondary',
+            height: 'sm',
+            flex: 2,
+          },
+          {
+            type: 'button',
+            action: {
+              type: 'postback',
+              label: '🗑️ ยืนยันลบรายการ',
+              data: confirmData,
+              displayText: '🗑️ ยืนยันลบรายการ',
+            },
+            style: 'primary',
+            color: '#dc2626',
+            height: 'sm',
+            flex: 3,
+          },
+        ],
+      },
+    },
+  };
+}
+
+/**
+ * Generates a confirmation Flex Card after a daily entry has been deleted, with an Undo button.
+ */
+export function generateDeleteDoneFlex(deleted: Entry) {
+  const isOdoOnly = isOdometerOnlyEntry(deleted);
+  const p = profit(deleted);
+
+  return {
+    type: 'flex',
+    altText: `🗑️ ลบข้อมูลวันที่ ${fmtDateSlash(deleted.date)} เรียบร้อยแล้ว`,
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#1e293b',
+        paddingAll: '18px',
+        contents: [
+          { type: 'text', text: 'DELETED ENTRY', color: '#f87171', size: 'xxs', weight: 'bold' },
+          {
+            type: 'text',
+            text: '🗑️ ลบข้อมูลเรียบร้อยแล้ว',
+            color: '#ffffff',
+            size: 'lg',
+            weight: 'bold',
+            margin: 'xs',
+          },
+        ],
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#f8fafc',
+        paddingAll: '18px',
+        spacing: 'md',
+        contents: [
+          {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'sm',
+            backgroundColor: '#ffffff',
+            cornerRadius: '14px',
+            paddingAll: '14px',
+            borderColor: '#fecaca',
+            borderWidth: '1px',
+            contents: [
+              buildRow('📅 วันที่ที่ลบ', fmtDateTh(deleted.date), '#dc2626'),
+              buildRow('🛵 ค่ารอบ Grab', `${fmt(deleted.grab)} ฿`, '#475569'),
+              buildRow(
+                '💰 กำไรสุทธิเดิม',
+                isOdoOnly ? '— (เฉพาะไมล์)' : `${fmt(p)} ฿`,
+                '#475569'
+              ),
+            ],
+          },
+          {
+            type: 'text',
+            text: '💡 หากลบผิดวัน กดปุ่มกู้คืนด้านล่างหรือพิมพ์ "ย้อนกลับ" ได้ทันที',
+            size: 'xs',
+            color: '#64748b',
+            wrap: true,
+          },
+        ],
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#f8fafc',
+        paddingStart: '18px',
+        paddingEnd: '18px',
+        paddingBottom: '16px',
+        contents: [
+          {
+            type: 'button',
+            action: {
+              type: 'postback',
+              label: '↩️ กู้คืน (Undo)',
+              data: 'a=undo_last',
+              displayText: '↩️ กู้คืนข้อมูลที่ลบ',
+            },
+            style: 'primary',
+            color: '#dc2626',
+            height: 'sm',
+          },
+        ],
+      },
+    },
+  };
+}
+
+/**
+ * Generates an Excel Export download Flex Card with signed URL and expiry notice.
+ */
+export function generateExcelExportFlex(opts: {
+  title: string;
+  subtitle: string;
+  rowCount: number;
+  downloadUrl: string;
+  ttlMinutes: number;
+  totalProfit?: number;
+}) {
+  const rows: Record<string, unknown>[] = [
+    buildRow('📅 ช่วงข้อมูล', opts.subtitle, '#0f172a'),
+    buildRow('📄 จำนวนข้อมูล', `${fmtInt(opts.rowCount)} รายการ`, '#0284c7'),
+  ];
+
+  if (opts.totalProfit !== undefined) {
+    rows.push(
+      buildRow(
+        '💰 กำไรสุทธิรวม',
+        `${opts.totalProfit >= 0 ? '+' : ''}${fmt(opts.totalProfit)} ฿`,
+        opts.totalProfit >= 0 ? '#00b14f' : '#ef4444'
+      )
+    );
+  }
+
+  rows.push(buildRow('⏳ อายุลิงก์', `ลิงก์ใช้งานได้ ${opts.ttlMinutes} นาที`, '#475569'));
+
+  return {
+    type: 'flex',
+    altText: `📥 ${opts.title} (${opts.rowCount} รายการ)`,
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+      header: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#0f172a',
+        paddingAll: '18px',
+        contents: [
+          { type: 'text', text: 'EXCEL EXPORT', color: '#34d399', size: 'xxs', weight: 'bold' },
+          {
+            type: 'text',
+            text: opts.title,
+            color: '#ffffff',
+            size: 'lg',
+            weight: 'bold',
+            margin: 'xs',
+          },
+          {
+            type: 'text',
+            text: opts.subtitle,
+            color: '#cbd5e1',
+            size: 'xs',
+            margin: 'xs',
+          },
+        ],
+      },
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#f8fafc',
+        paddingAll: '18px',
+        spacing: 'md',
+        contents: [
+          {
+            type: 'box',
+            layout: 'vertical',
+            spacing: 'sm',
+            backgroundColor: '#ffffff',
+            cornerRadius: '14px',
+            paddingAll: '14px',
+            borderColor: '#e2e8f0',
+            borderWidth: '1px',
+            contents: rows,
+          },
+          {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#ecfdf5',
+            cornerRadius: '12px',
+            paddingAll: '12px',
+            borderColor: '#a7f3d0',
+            borderWidth: '1px',
+            contents: [
+              {
+                type: 'text',
+                text: `🛡️ ลิงก์ใช้งานได้ ${opts.ttlMinutes} นาที กดปุ่มด้านล่างเพื่อดาวน์โหลดไฟล์ .xlsx`,
+                size: 'xs',
+                color: '#047857',
+                weight: 'bold',
+                wrap: true,
+              },
+            ],
+          },
+        ],
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        backgroundColor: '#f8fafc',
+        paddingStart: '18px',
+        paddingEnd: '18px',
+        paddingBottom: '16px',
+        contents: [
+          {
+            type: 'button',
+            action: {
+              type: 'uri',
+              label: '📥 ดาวน์โหลด Excel',
+              uri: opts.downloadUrl,
+            },
+            style: 'primary',
+            color: '#00b14f',
             height: 'sm',
           },
         ],
@@ -1839,6 +2256,26 @@ export function generateHelpFlex(appUrl = DEFAULT_APP_URL) {
             borderWidth: '1px',
             spacing: 'xs',
             contents: [
+              { type: 'text', text: '🎙️ สั่งด้วยเสียง, Export Excel & ย้อนกลับ', size: 'xs', weight: 'bold', color: '#0284c7' },
+              {
+                type: 'text',
+                text: '• 🎙️ กดไมค์พูดบันทึก/แก้ไข/ลบ/ขอ Excel ได้เลย\n• "ขอไฟล์ Excel เดือนนี้" / "ส่งออก Excel สัปดาห์นี้"\n• "ลบวันนี้" / "ลบเมื่อวาน" / "ย้อนกลับ" (Undo)',
+                size: 'xs',
+                color: '#334155',
+                wrap: true,
+              },
+            ],
+          },
+          {
+            type: 'box',
+            layout: 'vertical',
+            backgroundColor: '#ffffff',
+            cornerRadius: '14px',
+            paddingAll: '14px',
+            borderColor: '#e2e8f0',
+            borderWidth: '1px',
+            spacing: 'xs',
+            contents: [
               { type: 'text', text: '🤖 ถาม-ตอบ AI อัจฉริยะ (คุยอิสระ)', size: 'xs', weight: 'bold', color: '#ea580c' },
               {
                 type: 'text',
@@ -1862,19 +2299,19 @@ export function generateHelpFlex(appUrl = DEFAULT_APP_URL) {
         contents: [
           {
             type: 'button',
-            action: { type: 'message', label: '📝 ขอแบบฟอร์มบันทึกงาน', text: 'แบบฟอร์ม' },
+            action: { type: 'message', label: '📝 ขอแบบฟอร์ม', text: 'แบบฟอร์ม' },
             style: 'secondary',
             height: 'sm',
           },
           {
             type: 'button',
-            action: { type: 'message', label: '🎯 ดูเป้าหมายทั้งหมด', text: 'เป้าหมาย' },
+            action: { type: 'message', label: '🎯 ดูเป้าหมาย', text: 'เป้าหมาย' },
             style: 'secondary',
             height: 'sm',
           },
           {
             type: 'button',
-            action: { type: 'uri', label: '📊 เปิดเว็บ Grab Tracker', uri: appUrl },
+            action: { type: 'uri', label: '📊 เปิดเว็บ Tracker', uri: appUrl },
             style: 'primary',
             color: '#00b14f',
             height: 'sm',

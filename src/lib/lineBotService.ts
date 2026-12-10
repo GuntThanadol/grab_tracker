@@ -1,6 +1,7 @@
 import { SupabaseClient } from '@supabase/supabase-js';
-import { Entry } from '@/types';
+import { BotUndoSnapshot, Entry } from '@/types';
 import {
+  deleteEntryServer,
   fetchBotSettingsServer,
   fetchFuelSettingsServer,
   getMonthRange,
@@ -64,7 +65,8 @@ export async function getLatestOdometerServer(
 export async function buildDailyReportMessage(
   client: SupabaseClient,
   entry: Entry,
-  appUrl: string
+  appUrl: string,
+  opts?: { includeUndoButton?: boolean }
 ) {
   const [{ settings: botSettings }, monthlyProfit] = await Promise.all([
     fetchBotSettingsServer(client),
@@ -75,6 +77,7 @@ export async function buildDailyReportMessage(
     botSettings,
     monthlyProfit,
     includeQuickActions: entry.id !== 'test_preview',
+    ...(opts?.includeUndoButton ? { includeUndoButton: true } : {}),
   });
 }
 
@@ -158,7 +161,11 @@ export async function buildMaintenanceMessage(client: SupabaseClient, todayStr: 
   );
 }
 
-export async function prepareEntryDraft(client: SupabaseClient, rawDraft: ParsedEntryDraft) {
+export async function prepareEntryDraft(
+  client: SupabaseClient,
+  rawDraft: ParsedEntryDraft,
+  options?: { transcript?: string }
+) {
   const draft: ParsedEntryDraft = {
     ...rawDraft,
     tip_system: Number(rawDraft.tip_system) || 0,
@@ -209,7 +216,17 @@ export async function prepareEntryDraft(client: SupabaseClient, rawDraft: Parsed
   }
 
   // Save full draft in bot_settings if table exists (preserves long notes beyond 300-char postback limit)
-  await upsertBotSettingsServer(client, { pending_draft: draft as unknown as Record<string, unknown> });
+  const draftRecord = draft as unknown as Record<string, unknown>;
+  await upsertBotSettingsServer(client, {
+    pending_draft: draftRecord,
+    pending_action: {
+      type: 'upsert_entry',
+      date: draft.date,
+      draft: draftRecord,
+      ...(options?.transcript ? { transcript: options.transcript } : {}),
+      created_at: new Date().toISOString(),
+    },
+  });
 
   return {
     draft,
@@ -219,12 +236,21 @@ export async function prepareEntryDraft(client: SupabaseClient, rawDraft: Parsed
   };
 }
 
+export async function recordUndoSnapshotServer(
+  client: SupabaseClient,
+  snapshot: BotUndoSnapshot
+): Promise<void> {
+  await upsertBotSettingsServer(client, { last_undo_snapshot: snapshot });
+}
+
 export async function commitEntryDraft(client: SupabaseClient, draft: ParsedEntryDraft) {
-  const { data: existing } = await client
+  const { data: existingData } = await client
     .from('entries')
-    .select('id')
+    .select('*')
     .eq('date', draft.date)
     .maybeSingle();
+
+  const existing = (existingData as Entry | null) ?? null;
 
   const id = existing?.id
     ? String(existing.id)
@@ -251,7 +277,27 @@ export async function commitEntryDraft(client: SupabaseClient, draft: ParsedEntr
   }
 
   const res = await upsertEntryServer(client, candidate);
-  await upsertBotSettingsServer(client, { pending_draft: null });
+  if (res.error) {
+    await upsertBotSettingsServer(client, { pending_draft: null, pending_action: null });
+    return res;
+  }
+
+  const actionType: BotUndoSnapshot['action'] = existing ? 'update' : 'create';
+  const summary = `${existing ? 'แก้ไข' : 'บันทึก'}ยอดวันที่ ${fmtDateSlash(draft.date)} (กำไร ${profit(res.entry).toFixed(0)} บ.)`;
+
+  await upsertBotSettingsServer(client, {
+    pending_draft: null,
+    pending_action: null,
+    last_undo_snapshot: {
+      action: actionType,
+      date: draft.date,
+      before: existing,
+      after: res.entry,
+      summary,
+      committed_at: new Date().toISOString(),
+    },
+  });
+
   return res;
 }
 
@@ -289,14 +335,21 @@ export function formatEntryCopyTemplate(draft: ParsedEntryDraft, todayStr: strin
 export async function prepareEditEntryDraft(
   client: SupabaseClient,
   date: string,
-  patch: Partial<ParsedEntryDraft>
+  patch: Partial<ParsedEntryDraft>,
+  options?: { transcript?: string }
 ) {
   const [{ data: existing }, { settings: botSettings }] = await Promise.all([
     client.from('entries').select('*').eq('date', date).maybeSingle(),
     fetchBotSettingsServer(client),
   ]);
 
-  const pending = botSettings.pending_draft as ParsedEntryDraft | null | undefined;
+  const pendingActionDraft =
+    botSettings.pending_action?.type === 'upsert_entry' &&
+    botSettings.pending_action.date === date &&
+    botSettings.pending_action.draft
+      ? (botSettings.pending_action.draft as unknown as ParsedEntryDraft)
+      : null;
+  const pending = pendingActionDraft || (botSettings.pending_draft as ParsedEntryDraft | null | undefined);
   let baseDraft: ParsedEntryDraft | null = null;
 
   if (pending && pending.date === date) {
@@ -327,19 +380,136 @@ export async function prepareEditEntryDraft(
     return { found: false as const };
   }
 
+  const cleanPatch = Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value !== undefined)
+  ) as Partial<ParsedEntryDraft>;
+
   const merged: ParsedEntryDraft = {
     ...baseDraft,
-    ...patch,
+    ...cleanPatch,
     date,
   };
 
-  if (patch.odometer !== undefined && patch.distance === undefined) {
+  if (cleanPatch.odometer !== undefined && cleanPatch.distance === undefined) {
     merged.distance = null;
-    if (patch.oil === undefined) merged.oil = null;
-  } else if (patch.distance !== undefined && patch.oil === undefined) {
+    if (cleanPatch.oil === undefined) merged.oil = null;
+  } else if (cleanPatch.distance !== undefined && cleanPatch.oil === undefined) {
     merged.oil = null;
   }
 
-  const prepared = await prepareEntryDraft(client, merged);
+  const prepared = await prepareEntryDraft(client, merged, options);
   return { found: true as const, prepared };
+}
+
+export async function prepareDeleteEntryAction(
+  client: SupabaseClient,
+  date: string,
+  transcript?: string
+): Promise<{ found: true; entry: Entry; confirmData: string } | { found: false }> {
+  const { data } = await client
+    .from('entries')
+    .select('*')
+    .eq('date', date)
+    .maybeSingle();
+
+  if (!data) {
+    return { found: false };
+  }
+
+  const entry = data as Entry;
+  await upsertBotSettingsServer(client, {
+    pending_action: {
+      type: 'delete_entry',
+      date,
+      target_entry: entry,
+      ...(transcript ? { transcript } : {}),
+      created_at: new Date().toISOString(),
+    },
+  });
+
+  return {
+    found: true,
+    entry,
+    confirmData: `a=confirm_delete&d=${date}`,
+  };
+}
+
+export async function commitDeleteEntryAction(
+  client: SupabaseClient,
+  date: string
+): Promise<{ ok: boolean; deleted?: Entry; error?: string }> {
+  const res = await deleteEntryServer(client, date);
+  if (res.error) {
+    return { ok: false, error: res.error };
+  }
+  if (!res.deleted) {
+    await upsertBotSettingsServer(client, { pending_action: null, pending_draft: null });
+    return { ok: false, error: `ไม่พบข้อมูลวันที่ ${fmtDateSlash(date)}` };
+  }
+
+  await upsertBotSettingsServer(client, {
+    pending_action: null,
+    pending_draft: null,
+    last_undo_snapshot: {
+      action: 'delete',
+      date,
+      before: res.deleted,
+      after: null,
+      summary: `ลบข้อมูลวันที่ ${fmtDateSlash(date)}`,
+      committed_at: new Date().toISOString(),
+    },
+  });
+
+  return { ok: true, deleted: res.deleted };
+}
+
+export async function undoLastActionServer(
+  client: SupabaseClient
+): Promise<{
+  ok: boolean;
+  undoneAction?: BotUndoSnapshot['action'];
+  date?: string;
+  restoredEntry?: Entry | null;
+  summary?: string;
+  error?: string;
+}> {
+  const { settings } = await fetchBotSettingsServer(client);
+  const snap = settings.last_undo_snapshot;
+
+  if (!snap) {
+    return { ok: false, error: 'ไม่มีรายการล่าสุดให้ย้อนกลับ' };
+  }
+
+  if (snap.action === 'create') {
+    const delRes = await deleteEntryServer(client, snap.date);
+    if (delRes.error) {
+      return { ok: false, error: delRes.error };
+    }
+    await upsertBotSettingsServer(client, { last_undo_snapshot: null });
+    return {
+      ok: true,
+      undoneAction: 'create',
+      date: snap.date,
+      restoredEntry: null,
+      summary: snap.summary || `ยกเลิกการบันทึกวันที่ ${fmtDateSlash(snap.date)}`,
+    };
+  }
+
+  if (!snap.before) {
+    return { ok: false, error: 'ไม่พบข้อมูลเดิมสำหรับกู้คืน' };
+  }
+
+  const upRes = await upsertEntryServer(client, snap.before);
+  if (upRes.error) {
+    return { ok: false, error: upRes.error };
+  }
+
+  await upsertBotSettingsServer(client, { last_undo_snapshot: null });
+  return {
+    ok: true,
+    undoneAction: snap.action,
+    date: snap.date,
+    restoredEntry: upRes.entry,
+    summary: snap.summary || `กู้คืนข้อมูลวันที่ ${fmtDateSlash(snap.date)}`,
+  };
 }

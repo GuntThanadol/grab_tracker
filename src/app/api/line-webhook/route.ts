@@ -1,11 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { SupabaseClient } from '@supabase/supabase-js';
 import {
+  generateDeleteDoneFlex,
   generateEntryPreviewFlex,
   generateFuelPriceFlex,
   generateHelpFlex,
   ParsedEntryDraft,
 } from '@/lib/lineFlex';
-import { pushLineMessages, replyLineMessages, showLineLoadingAnimation, verifyLineSignature } from '@/lib/lineApi';
+import {
+  downloadLineMessageContent,
+  pushLineMessages,
+  replyLineMessages,
+  showLineLoadingAnimation,
+  verifyLineSignature,
+} from '@/lib/lineApi';
 import { askGrabAiAssistant } from '@/lib/lineAi';
 import { decodeDraftPostback, parseLineCommand } from '@/lib/lineBotParser';
 import {
@@ -13,12 +21,15 @@ import {
   buildGoalsMessage,
   buildMaintenanceMessage,
   buildPeriodSummaryMessage,
+  commitDeleteEntryAction,
   commitEntryDraft,
   formatEntryCopyTemplate,
   getLatestOdometerServer,
   prepareEditEntryDraft,
   prepareEntryDraft,
+  recordUndoSnapshotServer,
   resolveAppUrl,
+  undoLastActionServer,
 } from '@/lib/lineBotService';
 import { getLiveFuelPrices } from '@/lib/oilPrice';
 import {
@@ -38,8 +49,10 @@ interface LineWebhookEvent {
     userId?: string;
   };
   message?: {
+    id?: string;
     type?: string;
     text?: string;
+    duration?: number;
   };
   postback?: {
     data?: string;
@@ -47,6 +60,64 @@ interface LineWebhookEvent {
 }
 
 export const maxDuration = 30;
+
+async function sendReplyWithPushFallback(
+  replyToken: string,
+  senderId: string,
+  messages: Record<string, unknown>[],
+  accessToken: string | undefined
+): Promise<void> {
+  const replyRes = await replyLineMessages(replyToken, messages, accessToken);
+  if (!replyRes.ok) {
+    console.error('LINE reply failed, falling back to push:', replyRes.status, replyRes.error);
+    await pushLineMessages(senderId, messages, accessToken);
+  }
+}
+
+async function handleUndoLast(
+  adminDb: SupabaseClient,
+  replyToken: string,
+  accessToken: string | undefined,
+  appUrl: string
+): Promise<void> {
+  const undoRes = await undoLastActionServer(adminDb);
+  if (!undoRes.ok) {
+    await replyLineMessages(
+      replyToken,
+      [{ type: 'text', text: `ℹ️ ${undoRes.error || 'ไม่มีรายการล่าสุดให้ย้อนกลับครับ'}` }],
+      accessToken
+    );
+    return;
+  }
+
+  const dateLabel = undoRes.date ? fmtDateSlash(undoRes.date) : '';
+  if (undoRes.restoredEntry) {
+    const card = await buildDailyReportMessage(adminDb, undoRes.restoredEntry, appUrl);
+    await replyLineMessages(
+      replyToken,
+      [
+        {
+          type: 'text',
+          text: `↩️ ย้อนกลับสำเร็จ: กู้คืนข้อมูลวันที่ ${fmtDateSlash(undoRes.restoredEntry.date)} เรียบร้อยแล้วครับ`,
+        },
+        card,
+      ],
+      accessToken
+    );
+    return;
+  }
+
+  await replyLineMessages(
+    replyToken,
+    [
+      {
+        type: 'text',
+        text: `↩️ ย้อนกลับสำเร็จ: ยกเลิกรายการ${dateLabel ? `วันที่ ${dateLabel}` : ''}ที่เพิ่งบันทึกออกแล้วครับ`,
+      },
+    ],
+    accessToken
+  );
+}
 
 export async function GET() {
   return NextResponse.json({ ok: true, service: 'Grab Tracker LINE Webhook' });
@@ -121,29 +192,73 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      // Handle Postback Events (Confirm/Cancel/Quick Add/Maintenance Reset)
+      // Handle Postback Events (Confirm/Cancel/Delete/Undo/Quick Add/Maintenance Reset)
       if (event.type === 'postback' && event.postback?.data) {
         const params = new URLSearchParams(event.postback.data);
         const action = params.get('a');
 
         if (action === 'cancel') {
-          await upsertBotSettingsServer(adminDb, { pending_draft: null });
+          await upsertBotSettingsServer(adminDb, { pending_draft: null, pending_action: null });
           await replyLineMessages(
             replyToken,
-            [{ type: 'text', text: '❌ ยกเลิกการบันทึกเรียบร้อยแล้วครับ' }],
+            [{ type: 'text', text: '❌ ยกเลิกรายการเรียบร้อยแล้วครับ' }],
             accessToken
           );
+          continue;
+        }
+
+        if (action === 'undo_last') {
+          await handleUndoLast(adminDb, replyToken, accessToken, appUrl);
+          continue;
+        }
+
+        if (action === 'confirm_delete') {
+          const { settings } = await fetchBotSettingsServer(adminDb);
+          const targetDate =
+            params.get('d') ||
+            (settings.pending_action?.type === 'delete_entry' ? settings.pending_action.date : '');
+
+          if (!targetDate) {
+            await replyLineMessages(
+              replyToken,
+              [{ type: 'text', text: '⚠️ ไม่พบวันที่ที่ต้องการลบ หรือคำขอลบหมดอายุแล้วครับ' }],
+              accessToken
+            );
+            continue;
+          }
+
+          const res = await commitDeleteEntryAction(adminDb, targetDate);
+          if (!res.ok || !res.deleted) {
+            await replyLineMessages(
+              replyToken,
+              [{ type: 'text', text: `❌ ลบข้อมูลไม่สำเร็จ: ${res.error || 'ไม่พบข้อมูล'}` }],
+              accessToken
+            );
+            continue;
+          }
+
+          await replyLineMessages(replyToken, [generateDeleteDoneFlex(res.deleted)], accessToken);
           continue;
         }
 
         if (action === 'confirm_save') {
           const targetDate = params.get('d') || todayStr;
           const { settings } = await fetchBotSettingsServer(adminDb);
+          const pendingActionDraft =
+            settings.pending_action?.type === 'upsert_entry' &&
+            settings.pending_action.date === targetDate &&
+            settings.pending_action.draft
+              ? (settings.pending_action.draft as unknown as ParsedEntryDraft)
+              : null;
           const pending = settings.pending_draft as ParsedEntryDraft | null | undefined;
-          const draft: ParsedEntryDraft =
-            pending && pending.date === targetDate
-              ? pending
-              : decodeDraftPostback(params, todayStr);
+          const draft: ParsedEntryDraft = pendingActionDraft
+            ? {
+                ...pendingActionDraft,
+                tip_system: Number(pendingActionDraft.tip_system) || 0,
+              }
+            : pending && pending.date === targetDate
+            ? pending
+            : decodeDraftPostback(params, todayStr);
 
           const saved = await commitEntryDraft(adminDb, draft);
           if (saved.error) {
@@ -155,7 +270,9 @@ export async function POST(req: NextRequest) {
             continue;
           }
 
-          const card = await buildDailyReportMessage(adminDb, saved.entry, appUrl);
+          const card = await buildDailyReportMessage(adminDb, saved.entry, appUrl, {
+            includeUndoButton: true,
+          });
           await replyLineMessages(
             replyToken,
             [{ type: 'text', text: `✅ บันทึกข้อมูลวันที่ ${fmtDateSlash(saved.entry.date)} เรียบร้อยแล้ว!` }, card],
@@ -207,7 +324,18 @@ export async function POST(req: NextRequest) {
               continue;
             }
 
-            const card = await buildDailyReportMessage(adminDb, res.entry, appUrl);
+            await recordUndoSnapshotServer(adminDb, {
+              action: 'update',
+              date: targetDate,
+              before: cur,
+              after: res.entry,
+              summary: `เพิ่มยอดวันที่ ${fmtDateSlash(targetDate)} (+${fmt(delta)} บ.)`,
+              committed_at: new Date().toISOString(),
+            });
+
+            const card = await buildDailyReportMessage(adminDb, res.entry, appUrl, {
+              includeUndoButton: true,
+            });
             const actionText =
               action === 'add_tip'
                 ? `🎁 บวกทิปมือเพิ่ม +${fmt(delta)} ฿ ให้วันที่ ${fmtDateSlash(targetDate)} แล้ว`
@@ -228,7 +356,13 @@ export async function POST(req: NextRequest) {
         if (action === 'edit_draft' || action === 'edit_entry') {
           const targetDate = params.get('d') || todayStr;
           const { settings } = await fetchBotSettingsServer(adminDb);
-          const pending = settings.pending_draft as ParsedEntryDraft | null | undefined;
+          const pendingActionDraft =
+            settings.pending_action?.type === 'upsert_entry' &&
+            settings.pending_action.date === targetDate &&
+            settings.pending_action.draft
+              ? (settings.pending_action.draft as unknown as ParsedEntryDraft)
+              : null;
+          const pending = pendingActionDraft || (settings.pending_draft as ParsedEntryDraft | null | undefined);
           let draftToEdit: ParsedEntryDraft | null = null;
 
           if (action === 'edit_draft' && pending && pending.date === targetDate) {
@@ -341,6 +475,78 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // Handle Voice / Audio Messages
+      if (event.type === 'message' && event.message?.type === 'audio' && event.message.id) {
+        if (event.message.duration && event.message.duration > 60000) {
+          await replyLineMessages(
+            replyToken,
+            [
+              {
+                type: 'text',
+                text: '⚠️ ข้อความเสียงยาวเกิน 60 วินาทีครับ กรุณาอัดสั้นลง (ไม่เกิน 1 นาที) แล้วส่งใหม่อีกครั้งนะครับ',
+              },
+            ],
+            accessToken
+          );
+          continue;
+        }
+
+        void showLineLoadingAnimation(senderId, accessToken, 25);
+        const dl = await downloadLineMessageContent(event.message.id, accessToken);
+        if (!dl.ok || !dl.buffer) {
+          await replyLineMessages(
+            replyToken,
+            [
+              {
+                type: 'text',
+                text: `⚠️ ไม่สามารถดาวน์โหลดข้อความเสียงได้ (${dl.error || 'ไฟล์ไม่สมบูรณ์หรือใหญ่เกินไป'}) กรุณาลองส่งใหม่อีกครั้งครับ`,
+              },
+            ],
+            accessToken
+          );
+          continue;
+        }
+
+        const aiRes = await askGrabAiAssistant(
+          adminDb,
+          {
+            audio: {
+              dataBase64: dl.buffer.toString('base64'),
+              mimeType: dl.mimeType || 'audio/m4a',
+              durationMs: event.message.duration,
+            },
+            appUrl,
+          },
+          todayStr
+        );
+
+        if (!aiRes.configured) {
+          await replyLineMessages(
+            replyToken,
+            [
+              {
+                type: 'text',
+                text: '⚠️ ยังไม่ได้ตั้งค่า GEMINI_API_KEY บนเซิร์ฟเวอร์ จึงยังไม่สามารถประมวลผลข้อความเสียงได้ครับ',
+              },
+            ],
+            accessToken
+          );
+          continue;
+        }
+
+        const outgoing = [
+          ...(aiRes.replyText ? [{ type: 'text', text: aiRes.replyText }] : []),
+          ...aiRes.flexMessages,
+        ].slice(0, 5);
+        const safeOutgoing =
+          outgoing.length > 0
+            ? outgoing
+            : [{ type: 'text', text: '⚠️ ไม่สามารถเข้าใจข้อความเสียงได้ กรุณาลองพูดใหม่อีกครั้งครับ' }];
+
+        await sendReplyWithPushFallback(replyToken, senderId, safeOutgoing, accessToken);
+        continue;
+      }
+
       // Handle Text Messages
       if (event.type === 'message' && event.message?.type === 'text' && event.message.text) {
         const cmd = parseLineCommand(event.message.text, todayStr);
@@ -383,6 +589,11 @@ export async function POST(req: NextRequest) {
               'โน้ต ',
           };
           await replyLineMessages(replyToken, [guideMsg, templateMsg], accessToken);
+          continue;
+        }
+
+        if (cmd.kind === 'undo_last') {
+          await handleUndoLast(adminDb, replyToken, accessToken, appUrl);
           continue;
         }
 
@@ -453,7 +664,7 @@ export async function POST(req: NextRequest) {
         if (cmd.kind === 'rest_day') {
           const { data: existing } = await adminDb
             .from('entries')
-            .select('id')
+            .select('*')
             .eq('date', cmd.date)
             .maybeSingle();
 
@@ -493,10 +704,27 @@ export async function POST(req: NextRequest) {
               await replyLineMessages(replyToken, [{ type: 'text', text: `❌ บันทึกวันหยุดไม่สำเร็จ: ${saved.error}` }], accessToken);
               continue;
             }
+            await recordUndoSnapshotServer(adminDb, {
+              action: 'create',
+              date: cmd.date,
+              before: null,
+              after: saved.entry,
+              summary: `บันทึกวันหยุดวันที่ ${fmtDateSlash(cmd.date)}`,
+              committed_at: new Date().toISOString(),
+            });
+            const card = await buildDailyReportMessage(adminDb, saved.entry, appUrl, {
+              includeUndoButton: true,
+            });
             const odoText = cmd.odometer ? ` • ไมล์ ${cmd.odometer.toLocaleString('th-TH')} กม.` : '';
             await replyLineMessages(
               replyToken,
-              [{ type: 'text', text: `🛌 บันทึกวันหยุด (${fmtDateSlash(cmd.date)})${odoText} หมายเหตุ: "${cmd.note}" เรียบร้อยแล้วครับ` }],
+              [
+                {
+                  type: 'text',
+                  text: `🛌 บันทึกวันหยุด (${fmtDateSlash(cmd.date)})${odoText} หมายเหตุ: "${cmd.note}" เรียบร้อยแล้วครับ`,
+                },
+                card,
+              ],
               accessToken
             );
           }
@@ -556,7 +784,18 @@ export async function POST(req: NextRequest) {
             continue;
           }
 
-          const card = await buildDailyReportMessage(adminDb, res.entry, appUrl);
+          await recordUndoSnapshotServer(adminDb, {
+            action: existing ? 'update' : 'create',
+            date: cmd.date,
+            before: (existing as Entry | null) ?? null,
+            after: res.entry,
+            summary: `อัปเดตยอดวันที่ ${fmtDateSlash(cmd.date)} (+${fmt(cmd.amount)} บ.)`,
+            committed_at: new Date().toISOString(),
+          });
+
+          const card = await buildDailyReportMessage(adminDb, res.entry, appUrl, {
+            includeUndoButton: true,
+          });
           const confirmMsg =
             cmd.field === 'tip'
               ? `🎁 เพิ่มทิปมือ +${fmt(cmd.amount)} ฿ (รวมทิปมือ ${fmt(res.entry.tip)} ฿)`
@@ -715,20 +954,20 @@ export async function POST(req: NextRequest) {
           continue;
         }
 
-        // AI Q&A (explicit `ถาม ...` or free-form natural language fallback)
+        // AI Q&A, Natural-Language Write/Delete Drafts & Excel Export
         const aiQuestion = cmd.kind === 'ask_ai' ? cmd.question : cmd.raw;
         void showLineLoadingAnimation(senderId, accessToken, 20);
-        const aiRes = await askGrabAiAssistant(adminDb, aiQuestion, todayStr);
+        const aiRes = await askGrabAiAssistant(adminDb, { text: aiQuestion, appUrl }, todayStr);
         if (aiRes.configured) {
-          const replyRes = await replyLineMessages(
-            replyToken,
-            [{ type: 'text', text: aiRes.replyText }],
-            accessToken
-          );
-          if (!replyRes.ok) {
-            console.error('LINE AI reply failed, falling back to push:', replyRes.error);
-            await pushLineMessages(senderId, [{ type: 'text', text: aiRes.replyText }], accessToken);
-          }
+          const outgoing = [
+            ...(aiRes.replyText ? [{ type: 'text', text: aiRes.replyText }] : []),
+            ...aiRes.flexMessages,
+          ].slice(0, 5);
+          const safeOutgoing =
+            outgoing.length > 0
+              ? outgoing
+              : [{ type: 'text', text: '⚠️ ไม่สามารถสร้างคำตอบได้ กรุณาลองใหม่อีกครั้งครับ' }];
+          await sendReplyWithPushFallback(replyToken, senderId, safeOutgoing, accessToken);
           continue;
         }
 

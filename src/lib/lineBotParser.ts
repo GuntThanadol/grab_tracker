@@ -11,6 +11,7 @@ export type BotCommand =
   | { kind: 'query_goals' }
   | { kind: 'help' }
   | { kind: 'show_template' }
+  | { kind: 'undo_last' }
   | { kind: 'rest_day'; date: string; note: string; odometer?: number | null }
   | { kind: 'add_field'; field: 'tip' | 'tip_system' | 'oil_real' | 'credit' | 'withdraw'; amount: number; date: string }
   | { kind: 'set_goal'; target: 'daily' | 'weekly_trips' | 'monthly'; value: number }
@@ -84,6 +85,9 @@ export function parseLineCommand(rawText: string, todayStr: string): BotCommand 
   }
   if (/^(?:บันทึก|ฟอร์ม|แบบฟอร์ม|template)$/i.test(lower)) {
     return { kind: 'show_template' };
+  }
+  if (/^(ย้อนกลับ|เลิกทำ|undo|กู้คืน|กู้คืนล่าสุด)$/i.test(text)) {
+    return { kind: 'undo_last' };
   }
 
   // 1b. Explicit AI Q&A trigger (`ถาม ...`, `ai ...`, `ถาม ai ...`)

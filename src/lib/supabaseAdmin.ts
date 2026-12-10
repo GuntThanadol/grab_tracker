@@ -1,6 +1,13 @@
 import { NextRequest } from 'next/server';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { BotSettings, Entry, FuelSettings } from '@/types';
+import {
+  BotChatMemoryTurn,
+  BotSettings,
+  BotUndoSnapshot,
+  Entry,
+  FuelSettings,
+  PendingBotAction,
+} from '@/types';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || '';
@@ -19,6 +26,9 @@ export const DEFAULT_BOT_SETTINGS: BotSettings = {
   last_notified_oil_date: '',
   last_weekly_report_date: '',
   pending_draft: null,
+  pending_action: null,
+  last_undo_snapshot: null,
+  chat_memory: [],
 };
 
 export const DEFAULT_FUEL_SETTINGS: FuelSettings = {
@@ -110,6 +120,9 @@ export async function fetchBotSettingsServer(
         gear_oil_interval_km: Number(data.gear_oil_interval_km) || DEFAULT_BOT_SETTINGS.gear_oil_interval_km,
         last_gear_oil_odo: Number(data.last_gear_oil_odo) || 0,
         tax_expire_date: data.tax_expire_date || null,
+        pending_action: (data.pending_action as PendingBotAction | null | undefined) ?? null,
+        last_undo_snapshot: (data.last_undo_snapshot as BotUndoSnapshot | null | undefined) ?? null,
+        chat_memory: Array.isArray(data.chat_memory) ? (data.chat_memory as BotChatMemoryTurn[]) : [],
       },
     };
   } catch {
@@ -147,20 +160,42 @@ export async function upsertBotSettingsServer(
     last_notified_oil_date: patch.last_notified_oil_date !== undefined ? patch.last_notified_oil_date : (current.last_notified_oil_date || ''),
     last_weekly_report_date: patch.last_weekly_report_date !== undefined ? patch.last_weekly_report_date : (current.last_weekly_report_date || ''),
     pending_draft: patch.pending_draft !== undefined ? patch.pending_draft : (current.pending_draft ?? null),
+    pending_action: patch.pending_action !== undefined ? patch.pending_action : (current.pending_action ?? null),
+    last_undo_snapshot: patch.last_undo_snapshot !== undefined ? patch.last_undo_snapshot : (current.last_undo_snapshot ?? null),
+    chat_memory: patch.chat_memory !== undefined ? patch.chat_memory : (current.chat_memory ?? []),
     updated_at: new Date().toISOString(),
   };
 
-  const { data, error } = await client
-    .from('bot_settings')
-    .upsert(nextRow, { onConflict: 'id' })
-    .select('*')
-    .single();
+  const optionalCols = ['pending_action', 'last_undo_snapshot', 'chat_memory'] as const;
+  let row: Record<string, unknown> = { ...nextRow };
 
-  if (error) {
-    return { success: false, tableExists: true, settings: current, error: error.message };
+  while (true) {
+    const { data, error } = await client
+      .from('bot_settings')
+      .upsert(row, { onConflict: 'id' })
+      .select('*')
+      .single();
+
+    if (!error) {
+      return {
+        success: true,
+        tableExists: true,
+        settings: { ...DEFAULT_BOT_SETTINGS, ...(data as Partial<BotSettings>) } as BotSettings,
+      };
+    }
+
+    const msg = (error.message || '').toLowerCase();
+    const toStrip = optionalCols.filter((col) => col in row && msg.includes(col));
+    if (toStrip.length === 0) {
+      return { success: false, tableExists: true, settings: current, error: error.message };
+    }
+
+    const strippedRow = { ...row };
+    for (const col of toStrip) {
+      delete strippedRow[col];
+    }
+    row = strippedRow;
   }
-
-  return { success: true, tableExists: true, settings: data as BotSettings };
 }
 
 /**
@@ -262,6 +297,96 @@ export async function upsertEntryServer(
   }
 
   return { entry: payload, error: error || 'ไม่สามารถบันทึกข้อมูลได้' };
+}
+
+/**
+ * Deletes an entry by YYYY-MM-DD date and returns the deleted row (or null if not found).
+ */
+export async function deleteEntryServer(
+  client: SupabaseClient,
+  date: string
+): Promise<{ deleted: Entry | null; error?: string }> {
+  const { data: existing, error: fetchError } = await client
+    .from('entries')
+    .select('*')
+    .eq('date', date)
+    .maybeSingle();
+
+  if (fetchError) {
+    return { deleted: null, error: fetchError.message };
+  }
+
+  if (!existing) {
+    return { deleted: null };
+  }
+
+  const { error: deleteError } = await client
+    .from('entries')
+    .delete()
+    .eq('date', date);
+
+  if (deleteError) {
+    return { deleted: null, error: deleteError.message };
+  }
+
+  return { deleted: existing as Entry };
+}
+
+function filterValidChatMemoryTurns(
+  rawTurns: BotChatMemoryTurn[] | null | undefined,
+  ttlMinutes: number
+): BotChatMemoryTurn[] {
+  if (!Array.isArray(rawTurns)) return [];
+  const cutoff = Date.now() - ttlMinutes * 60_000;
+  return rawTurns.filter((turn) => {
+    if (!turn || (turn.role !== 'user' && turn.role !== 'model') || typeof turn.text !== 'string') {
+      return false;
+    }
+    const tsMs = Date.parse(turn.ts);
+    return Number.isFinite(tsMs) && tsMs >= cutoff;
+  });
+}
+
+/**
+ * Reads recent non-expired chat memory turns from bot_settings.
+ */
+export async function getRecentChatMemoryServer(
+  client: SupabaseClient,
+  maxTurns = 8,
+  ttlMinutes = 15
+): Promise<BotChatMemoryTurn[]> {
+  if (maxTurns <= 0) return [];
+  const { settings } = await fetchBotSettingsServer(client);
+  const valid = filterValidChatMemoryTurns(settings.chat_memory, ttlMinutes);
+  return valid.slice(-maxTurns);
+}
+
+/**
+ * Appends new turns into short-term chat memory, truncating text to <= 600 chars and pruning expired turns.
+ */
+export async function appendChatMemoryServer(
+  client: SupabaseClient,
+  turns: Array<{ role: 'user' | 'model'; text: string }>,
+  maxTurns = 8,
+  ttlMinutes = 15
+): Promise<void> {
+  const { settings, tableExists } = await fetchBotSettingsServer(client);
+  if (!tableExists) return;
+
+  const existingValid = filterValidChatMemoryTurns(settings.chat_memory, ttlMinutes);
+  const nowIso = new Date().toISOString();
+  const nextTurns: BotChatMemoryTurn[] = turns
+    .map((t) => ({
+      role: t.role,
+      text: (t.text || '').trim().slice(0, 600),
+      ts: nowIso,
+    }))
+    .filter((t) => t.text.length > 0);
+
+  const merged =
+    maxTurns > 0 ? [...existingValid, ...nextTurns].slice(-maxTurns) : [];
+
+  await upsertBotSettingsServer(client, { chat_memory: merged });
 }
 
 /**
