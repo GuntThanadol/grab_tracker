@@ -318,6 +318,23 @@ export function getTodayThai(): string {
 }
 
 /**
+ * Returns current timestamp in Thailand timezone (Asia/Bangkok, UTC+7)
+ * formatted as ISO-8601 with +07:00 offset: YYYY-MM-DDTHH:mm:ss.SSS+07:00.
+ * Safe on UTC servers (Vercel) and browsers; works with Postgres `timestamp`
+ * (stores Thai wall-clock time), `timestamptz`, and JS `Date.parse()`.
+ */
+export function getNowThaiIso(date: Date = new Date()): string {
+  const thaiMs = date.getTime() + 7 * 60 * 60 * 1000;
+  const d = new Date(thaiMs);
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const pad3 = (n: number) => String(n).padStart(3, '0');
+  return (
+    `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}` +
+    `T${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}.${pad3(d.getUTCMilliseconds())}+07:00`
+  );
+}
+
+/**
  * Format date as DD/MM/YYYY (e.g. 18/09/2026)
  */
 export function fmtDateSlash(dateStr: string): string {

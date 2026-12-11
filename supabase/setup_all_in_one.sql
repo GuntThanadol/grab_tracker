@@ -21,8 +21,8 @@ create table if not exists public.entries (
     withdraw numeric(10,2) default 0,
     hours numeric(5,2),
     note text default '',
-    created_at timestamptz default now(),
-    updated_at timestamptz default now()
+    created_at timestamp default (now() at time zone 'Asia/Bangkok'),
+    updated_at timestamp default (now() at time zone 'Asia/Bangkok')
 );
 
 -- Index for fast date range queries
@@ -37,7 +37,7 @@ create table if not exists public.fuel_settings (
     manual_price numeric(6,2),
     last_fetched_price numeric(6,2) default 39.09,
     last_fetched_date text default '',
-    updated_at timestamptz default now(),
+    updated_at timestamp default (now() at time zone 'Asia/Bangkok'),
     constraint single_row check (id = 1)
 );
 
@@ -56,7 +56,7 @@ alter table public.fuel_settings enable row level security;
 
 create table if not exists public.app_admins (
     user_id uuid primary key references auth.users(id) on delete cascade,
-    created_at timestamptz not null default now()
+    created_at timestamp not null default (now() at time zone 'Asia/Bangkok')
 );
 alter table public.app_admins enable row level security;
 
@@ -79,6 +79,28 @@ create policy "Admins can manage entries" on public.entries for all to authentic
 create policy "Authenticated users can read fuel settings" on public.fuel_settings for select to authenticated using (true);
 create policy "Admins can manage fuel settings" on public.fuel_settings for all to authenticated using (public.is_app_admin()) with check (public.is_app_admin());
 create policy "Users can read their own admin role" on public.app_admins for select to authenticated using (user_id = auth.uid());
+
+-- Thailand time (Asia/Bangkok) updated_at triggers
+create or replace function public.set_updated_at_bangkok()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at := (now() at time zone 'Asia/Bangkok');
+  return new;
+end;
+$$;
+
+create or replace trigger trg_entries_set_updated_at_bangkok
+  before update on public.entries
+  for each row
+  execute function public.set_updated_at_bangkok();
+
+create or replace trigger trg_fuel_settings_set_updated_at_bangkok
+  before update on public.fuel_settings
+  for each row
+  execute function public.set_updated_at_bangkok();
 
 
 -- ========================================================
@@ -249,4 +271,4 @@ on conflict (id) do update set
   withdraw = excluded.withdraw,
   hours = excluded.hours,
   note = excluded.note,
-  updated_at = now();
+  updated_at = (now() at time zone 'Asia/Bangkok');

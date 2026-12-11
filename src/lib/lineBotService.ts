@@ -18,7 +18,7 @@ import {
   ParsedEntryDraft,
 } from '@/lib/lineFlex';
 import { encodeDraftPostback } from '@/lib/lineBotParser';
-import { fmtDateSlash, isWorkDay, odometerValue, profit } from '@/lib/utils';
+import { fmtDateSlash, getNowThaiIso, isWorkDay, odometerValue, profit } from '@/lib/utils';
 
 export function resolveAppUrl(origin?: string | null): string {
   const envUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
@@ -224,7 +224,7 @@ export async function prepareEntryDraft(
       date: draft.date,
       draft: draftRecord,
       ...(options?.transcript ? { transcript: options.transcript } : {}),
-      created_at: new Date().toISOString(),
+      created_at: getNowThaiIso(),
     },
   });
 
@@ -294,7 +294,7 @@ export async function commitEntryDraft(client: SupabaseClient, draft: ParsedEntr
       before: existing,
       after: res.entry,
       summary,
-      committed_at: new Date().toISOString(),
+      committed_at: getNowThaiIso(),
     },
   });
 
@@ -423,7 +423,7 @@ export async function prepareDeleteEntryAction(
       date,
       target_entry: entry,
       ...(transcript ? { transcript } : {}),
-      created_at: new Date().toISOString(),
+      created_at: getNowThaiIso(),
     },
   });
 
@@ -456,7 +456,7 @@ export async function commitDeleteEntryAction(
       before: res.deleted,
       after: null,
       summary: `ลบข้อมูลวันที่ ${fmtDateSlash(date)}`,
-      committed_at: new Date().toISOString(),
+      committed_at: getNowThaiIso(),
     },
   });
 

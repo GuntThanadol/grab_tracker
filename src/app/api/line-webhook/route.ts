@@ -38,7 +38,7 @@ import {
   upsertBotSettingsServer,
   upsertEntryServer,
 } from '@/lib/supabaseAdmin';
-import { fmt, fmtDateSlash, getTodayThai } from '@/lib/utils';
+import { fmt, fmtDateSlash, getNowThaiIso, getTodayThai } from '@/lib/utils';
 import { Entry } from '@/types';
 
 interface LineWebhookEvent {
@@ -330,7 +330,7 @@ export async function POST(req: NextRequest) {
               before: cur,
               after: res.entry,
               summary: `เพิ่มยอดวันที่ ${fmtDateSlash(targetDate)} (+${fmt(delta)} บ.)`,
-              committed_at: new Date().toISOString(),
+              committed_at: getNowThaiIso(),
             });
 
             const card = await buildDailyReportMessage(adminDb, res.entry, appUrl, {
@@ -710,7 +710,7 @@ export async function POST(req: NextRequest) {
               before: null,
               after: saved.entry,
               summary: `บันทึกวันหยุดวันที่ ${fmtDateSlash(cmd.date)}`,
-              committed_at: new Date().toISOString(),
+              committed_at: getNowThaiIso(),
             });
             const card = await buildDailyReportMessage(adminDb, saved.entry, appUrl, {
               includeUndoButton: true,
@@ -790,7 +790,7 @@ export async function POST(req: NextRequest) {
             before: (existing as Entry | null) ?? null,
             after: res.entry,
             summary: `อัปเดตยอดวันที่ ${fmtDateSlash(cmd.date)} (+${fmt(cmd.amount)} บ.)`,
-            committed_at: new Date().toISOString(),
+            committed_at: getNowThaiIso(),
           });
 
           const card = await buildDailyReportMessage(adminDb, res.entry, appUrl, {

@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Entry, FuelSettings, UserRole } from '@/types';
 import { supabase } from '@/lib/supabase';
 import { getAuthorizationHeaders } from '@/lib/auth';
-import { fmt, fmtInt, fmtDateSlash, fmtDateTh, isWorkDay, income, profit, tripsCount, tipSystemValue, totalTipValue, setLocalCustomTrip, odometerValue, setLocalCustomOdometer, TH_MONTHS, formatDuration, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
+import { fmt, fmtInt, fmtDateSlash, fmtDateTh, getNowThaiIso, isWorkDay, income, profit, tripsCount, tipSystemValue, totalTipValue, setLocalCustomTrip, odometerValue, setLocalCustomOdometer, TH_MONTHS, formatDuration, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
 import { exportEntriesToExcel, parseExcelBuffer } from '@/lib/excel';
 import { Search, Edit2, Trash2, Loader2, Send, Calendar, Gift, RotateCcw, Lock } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -343,7 +343,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
       note: editingEntry.note || '',
       trips: parsedTrips,
       odometer: parsedOdo,
-      updated_at: new Date().toISOString(),
+      updated_at: getNowThaiIso(),
     };
 
     try {

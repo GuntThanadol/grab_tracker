@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Entry, FuelSettings, TabType, UserRole } from '@/types';
 import { supabase } from '@/lib/supabase';
-import { tripsCount, odometerValue } from '@/lib/utils';
+import { tripsCount, odometerValue, getNowThaiIso } from '@/lib/utils';
 import Header from '@/components/Header';
 import DashboardTab from '@/components/DashboardTab';
 import EntryTab from '@/components/EntryTab';
@@ -155,7 +155,7 @@ export default function HomePage() {
     hasSyncedMissingFieldsRef.current = true;
     void (async () => {
       for (const r of toSync) {
-        const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        const patch: Record<string, unknown> = { updated_at: getNowThaiIso() };
         if (hasTripsCol && (r.trips === null || r.trips === undefined)) {
           const t = tripsCount(r);
           if (t > 0) patch.trips = t;

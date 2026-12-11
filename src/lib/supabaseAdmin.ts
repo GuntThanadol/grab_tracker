@@ -8,6 +8,7 @@ import {
   FuelSettings,
   PendingBotAction,
 } from '@/types';
+import { getNowThaiIso } from '@/lib/utils';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || '';
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || '';
@@ -163,7 +164,7 @@ export async function upsertBotSettingsServer(
     pending_action: patch.pending_action !== undefined ? patch.pending_action : (current.pending_action ?? null),
     last_undo_snapshot: patch.last_undo_snapshot !== undefined ? patch.last_undo_snapshot : (current.last_undo_snapshot ?? null),
     chat_memory: patch.chat_memory !== undefined ? patch.chat_memory : (current.chat_memory ?? []),
-    updated_at: new Date().toISOString(),
+    updated_at: getNowThaiIso(),
   };
 
   const optionalCols = ['pending_action', 'last_undo_snapshot', 'chat_memory'] as const;
@@ -281,7 +282,7 @@ export async function upsertEntryServer(
     withdraw: Number(payload.withdraw) || 0,
     hours: payload.hours !== null && payload.hours !== undefined ? Number(payload.hours) : null,
     note: (payload.note || '').trim(),
-    updated_at: new Date().toISOString(),
+    updated_at: getNowThaiIso(),
   };
 
   const { data, error } = await upsertEntryWithFallback(
@@ -374,7 +375,7 @@ export async function appendChatMemoryServer(
   if (!tableExists) return;
 
   const existingValid = filterValidChatMemoryTurns(settings.chat_memory, ttlMinutes);
-  const nowIso = new Date().toISOString();
+  const nowIso = getNowThaiIso();
   const nextTurns: BotChatMemoryTurn[] = turns
     .map((t) => ({
       role: t.role,
@@ -411,7 +412,7 @@ export async function ensureAutoRestDayEntryServer(
     return { created: false, skipped: true, entry: existing as Entry };
   }
 
-  const nowIso = new Date().toISOString();
+  const nowIso = getNowThaiIso();
   const cleanPayload: Record<string, unknown> = {
     id: `${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
     date: dateStr,

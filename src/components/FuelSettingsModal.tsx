@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { FuelSettings, UserRole } from '@/types';
 import { supabase } from '@/lib/supabase';
+import { getNowThaiIso } from '@/lib/utils';
 import { X, RefreshCw, Fuel } from 'lucide-react';
 
 interface FuelSettingsModalProps {
@@ -73,7 +74,7 @@ export default function FuelSettingsModal({
             last_fetched_date: dateStr,
           };
 
-          const { error } = await supabase.from('fuel_settings').upsert({ id: 1, ...updated });
+          const { error } = await supabase.from('fuel_settings').upsert({ id: 1, ...updated, updated_at: getNowThaiIso() });
           if (error) throw error;
           onUpdated(updated);
           setStatusMsg(`✅ อัปเดตราคาสำเร็จ: ${price.toFixed(2)} บาท/ลิตร (${dateStr})`);
@@ -104,7 +105,7 @@ export default function FuelSettingsModal({
     };
 
     try {
-      const { error } = await supabase.from('fuel_settings').upsert({ id: 1, ...updated });
+      const { error } = await supabase.from('fuel_settings').upsert({ id: 1, ...updated, updated_at: getNowThaiIso() });
       if (error) throw error;
       onUpdated(updated);
       onClose();
