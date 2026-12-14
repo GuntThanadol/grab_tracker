@@ -1,15 +1,32 @@
 ﻿'use client';
 
 import React, { useMemo } from 'react';
-import { Entry } from '@/types';
+import { Entry, UserRole } from '@/types';
 import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, TH_MONTHS, workOil, workDistance, tipSystemValue } from '@/lib/utils';
-import { Calendar } from 'lucide-react';
+import { Calendar, Lock } from 'lucide-react';
 
 interface MonthlyTabProps {
   entries: Entry[];
+  userRole?: UserRole | null;
 }
 
-export default function MonthlyTab({ entries }: MonthlyTabProps) {
+/** Masked pill shown in Guest Mode for locked monthly profit/income metrics. */
+function LockedMetric({ size = 'sm' }: { size?: 'sm' | 'md' }) {
+  return (
+    <span
+      title="เฉพาะผู้ดูแลระบบ (Admin)"
+      className={`inline-flex items-center gap-1 rounded-lg border border-slate-200/80 bg-slate-100/80 font-mono font-bold text-slate-400 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-500 select-none ${
+        size === 'md' ? 'mt-0.5 px-2.5 py-0.5 text-sm sm:text-base' : 'mt-1 px-2 py-0.5 text-xs sm:text-sm'
+      }`}
+    >
+      <Lock className={`${size === 'md' ? 'h-3.5 w-3.5' : 'h-3 w-3'} text-amber-500/90 dark:text-amber-400/90 shrink-0`} />
+      <span>••••</span>
+    </span>
+  );
+}
+
+export default function MonthlyTab({ entries, userRole }: MonthlyTabProps) {
+  const isGuest = userRole === 'guest';
   const monthlyStats = useMemo(() => {
     const groups: { [m: string]: Entry[] } = {};
     entries.forEach((r) => {
@@ -90,10 +107,22 @@ export default function MonthlyTab({ entries }: MonthlyTabProps) {
                 </div>
               </div>
               <div className="text-right">
-                <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">กำไรสุทธิ</span>
-                <div className="text-lg sm:text-xl font-black text-emerald-600 dark:text-emerald-400">
-                  {fmt(item.totalProf)} ฿
-                </div>
+                <span
+                  className="inline-flex items-center justify-end gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400"
+                  title={isGuest ? 'เฉพาะผู้ดูแลระบบ (Admin)' : undefined}
+                >
+                  <span>กำไรสุทธิ</span>
+                  {isGuest && <Lock className="h-3 w-3 text-amber-500 dark:text-amber-400 shrink-0" />}
+                </span>
+                {isGuest ? (
+                  <div>
+                    <LockedMetric size="md" />
+                  </div>
+                ) : (
+                  <div className="text-lg sm:text-xl font-black text-emerald-600 dark:text-emerald-400">
+                    {fmt(item.totalProf)} ฿
+                  </div>
+                )}
               </div>
             </div>
 
@@ -105,9 +134,31 @@ export default function MonthlyTab({ entries }: MonthlyTabProps) {
               </div>
 
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
-                <div className="text-[11px] font-medium text-slate-500">รายได้รวม</div>
-                <div className="mt-1 font-bold text-slate-900 dark:text-white">{fmt(item.totalInc)} ฿</div>
-                <div className="text-[10px] text-slate-400">(เฉลี่ย {fmt(item.avgInc)}/วัน)</div>
+                <div
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500"
+                  title={isGuest ? 'เฉพาะผู้ดูแลระบบ (Admin)' : undefined}
+                >
+                  <span>รายได้รวม</span>
+                  {isGuest && <Lock className="h-3 w-3 text-amber-500 dark:text-amber-400 shrink-0" />}
+                </div>
+                {isGuest ? (
+                  <div>
+                    <LockedMetric size="sm" />
+                  </div>
+                ) : (
+                  <div className="mt-1 font-bold text-slate-900 dark:text-white">{fmt(item.totalInc)} ฿</div>
+                )}
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {isGuest ? (
+                    <span className="inline-flex items-center gap-1" title="เฉพาะผู้ดูแลระบบ (Admin)">
+                      <span>(เฉลี่ย</span>
+                      <Lock className="inline h-2.5 w-2.5 text-amber-500 dark:text-amber-400 align-middle shrink-0" />
+                      <span>••••)</span>
+                    </span>
+                  ) : (
+                    `(เฉลี่ย ${fmt(item.avgInc)}/วัน)`
+                  )}
+                </div>
               </div>
 
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">

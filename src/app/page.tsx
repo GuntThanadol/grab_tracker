@@ -245,7 +245,7 @@ export default function HomePage() {
             userRole={userRole}
           />
         )}
-        {activeTab === 'monthly' && <MonthlyTab entries={entries} />}
+        {activeTab === 'monthly' && <MonthlyTab entries={entries} userRole={userRole} />}
       </main>
 
       {/* Fuel Settings Modal (Admin editable, Guest read-only) */}

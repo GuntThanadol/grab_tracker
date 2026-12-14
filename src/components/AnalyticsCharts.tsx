@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { Entry, UserRole } from '@/types';
 import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, fmtDateTh, fmtDateSlash, TH_DOWS, TH_DOWS_S, formatDuration, isOdometerOnlyEntry, odometerValue, workOil, workDistance, workHours, tipSystemValue } from '@/lib/utils';
-import { TrendingUp, Calendar, Zap, Bike, Award, Layers, Info, X } from 'lucide-react';
+import { TrendingUp, Calendar, Zap, Bike, Award, Layers, Info, X, Lock } from 'lucide-react';
 
 interface AnalyticsChartsProps {
   entries: Entry[];
@@ -13,13 +13,29 @@ interface AnalyticsChartsProps {
 type ChartMode = 'trend' | 'breakdown' | 'dow' | 'efficiency';
 type TimeRange = '7' | '14' | '30' | '60' | 'all';
 
+/** Compact masked badge shown in Guest Mode for locked chart metrics/notes. */
+function LockedInline() {
+  return (
+    <span
+      title="เฉพาะผู้ดูแลระบบ (Admin)"
+      className="inline-flex items-center gap-1 rounded-md border border-slate-200/80 bg-slate-100/80 px-1.5 py-0.5 text-[11px] font-mono text-slate-400 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-500 select-none"
+    >
+      <Lock className="h-2.5 w-2.5 text-amber-500/90 dark:text-amber-400/90 shrink-0" />
+      <span>••••</span>
+    </span>
+  );
+}
+
 export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsProps) {
   const isGuest = userRole === 'guest';
   const [mode, setMode] = useState<ChartMode>('trend');
   const [timeRange, setTimeRange] = useState<TimeRange>('30');
   const [selectedEntry, setSelectedEntry] = useState<Entry | null>(null);
 
+  const effectiveMode: ChartMode = isGuest ? 'trend' : mode;
+
   const handleModeChange = (newMode: ChartMode) => {
+    if (isGuest && newMode !== 'trend') return;
     setMode(newMode);
     setSelectedEntry(null);
   };
@@ -69,6 +85,7 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
 
     return {
       revenueMax: Math.max(maxInc, maxProf, maxO, 100),
+      oilMax: Math.max(maxO, 50),
       stackedMax: Math.max(maxTotal, 100),
       hourlyMax: Math.max(maxEffHourly, 100),
       perKmMax: Math.max(maxEffKm, 15),
@@ -192,23 +209,25 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
 
   // Build SVG path strings
   const count = filteredEntries.length;
-  const profitYMax = Math.ceil((maxValues.revenueMax * 1.15) / 100) * 100;
+  const trendYMax = isGuest
+    ? Math.max(40, Math.ceil((maxValues.oilMax * 1.15) / 20) * 20)
+    : Math.ceil((maxValues.revenueMax * 1.15) / 100) * 100;
 
   const pointsProfit = filteredEntries.map((r, i) => ({
     x: getX(i, count),
-    y: getY(profit(r), profitYMax),
+    y: getY(profit(r), trendYMax),
     entry: r,
   }));
 
   const pointsIncome = filteredEntries.map((r, i) => ({
     x: getX(i, count),
-    y: getY(income(r), profitYMax),
+    y: getY(income(r), trendYMax),
     entry: r,
   }));
 
   const pointsOil = filteredEntries.map((r, i) => ({
     x: getX(i, count),
-    y: getY(workOil(r), profitYMax),
+    y: getY(workOil(r), trendYMax),
     entry: r,
   }));
 
@@ -253,6 +272,9 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
   const effHourlyPath = makePath(effPoints.map(p => ({ x: p.x, y: p.yHourly })));
   const effKmPath = makePath(effPoints.map(p => ({ x: p.x, y: p.yPerKm })));
 
+  const showProfitEffective = !isGuest && showProfit;
+  const showIncomeEffective = !isGuest && showIncome;
+
   return (
     <div className="space-y-4">
       {/* Analytics Card Frame */}
@@ -275,7 +297,7 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
           </div>
 
           {/* Time Range Selector (shown for trend, breakdown, efficiency) */}
-          {mode !== 'dow' ? (
+          {effectiveMode !== 'dow' ? (
             <div className="flex items-center gap-1.5 self-start lg:self-auto rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-slate-800/80">
               {[
                 { id: '7', label: '7 วัน' },
@@ -310,57 +332,87 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
         {/* Chart Mode Selector Pills */}
         <div className="flex flex-wrap items-center gap-2 pt-3">
           {[
-            { id: 'trend', label: '📈 แนวโน้มเปรียบเทียบ (Trend)', icon: TrendingUp },
-            { id: 'breakdown', label: '📊 โครงสร้างรายได้ vs น้ำมัน', icon: Layers },
-            { id: 'dow', label: '🗓️ วันไหนวิ่งคุ้มสุด (จ.-อา.)', icon: Calendar },
-            { id: 'efficiency', label: '⚡ ความคุ้มค่า (฿/ชม. & ฿/กม.)', icon: Zap },
+            { id: 'trend', label: '📈 แนวโน้มเปรียบเทียบ (Trend)', icon: TrendingUp, locked: false },
+            { id: 'breakdown', label: '📊 โครงสร้างรายได้ vs น้ำมัน', icon: Layers, locked: isGuest },
+            { id: 'dow', label: '🗓️ วันไหนวิ่งคุ้มสุด (จ.-อา.)', icon: Calendar, locked: isGuest },
+            { id: 'efficiency', label: '⚡ ความคุ้มค่า (฿/ชม. & ฿/กม.)', icon: Zap, locked: isGuest },
           ].map((tab) => {
             const Icon = tab.icon;
-            const isActive = mode === tab.id;
+            const isActive = effectiveMode === tab.id;
+            const isLocked = tab.locked;
             return (
               <button
                 key={tab.id}
-                onClick={() => handleModeChange(tab.id as ChartMode)}
-                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
-                  isActive
-                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20 dark:bg-emerald-500 dark:text-slate-950 font-bold'
-                    : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800'
+                disabled={isLocked}
+                onClick={() => !isLocked && handleModeChange(tab.id as ChartMode)}
+                title={isLocked ? 'เฉพาะผู้ดูแลระบบ (Admin)' : undefined}
+                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                  isLocked
+                    ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-500 opacity-60'
+                    : isActive
+                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20 dark:bg-emerald-500 dark:text-slate-950 font-bold active:scale-95'
+                    : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800 active:scale-95'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span>{tab.label}</span>
+                {isLocked && <Lock className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400 shrink-0" />}
               </button>
             );
           })}
         </div>
 
         {/* Mode 1 Controls: Series Toggles */}
-        {mode === 'trend' && (
+        {effectiveMode === 'trend' && (
           <div className="flex flex-wrap items-center gap-3 pt-3 text-xs">
             <span className="text-slate-400 text-[11px]">เลือกชุดข้อมูล:</span>
-            <button
-              onClick={() => setShowProfit(!showProfit)}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold transition border ${
-                showProfit
-                  ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700'
-                  : 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-800/40 line-through'
-              }`}
-            >
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span>กำไรสุทธิ</span>
-            </button>
+            {isGuest ? (
+              <button
+                type="button"
+                disabled
+                title="เฉพาะผู้ดูแลระบบ (Admin)"
+                className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold border border-slate-200 bg-slate-100 text-slate-400 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-500 cursor-not-allowed opacity-60"
+              >
+                <Lock className="h-3 w-3 text-amber-500 dark:text-amber-400 shrink-0" />
+                <span>กำไรสุทธิ</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => setShowProfit(!showProfit)}
+                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold transition border ${
+                  showProfit
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700'
+                    : 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-800/40 line-through'
+                }`}
+              >
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span>กำไรสุทธิ</span>
+              </button>
+            )}
 
-            <button
-              onClick={() => setShowIncome(!showIncome)}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold transition border ${
-                showIncome
-                  ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-700'
-                  : 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-800/40 line-through'
-              }`}
-            >
-              <span className="h-2 w-2 rounded-full bg-blue-500" />
-              <span>รายได้รวม</span>
-            </button>
+            {isGuest ? (
+              <button
+                type="button"
+                disabled
+                title="เฉพาะผู้ดูแลระบบ (Admin)"
+                className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold border border-slate-200 bg-slate-100 text-slate-400 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-500 cursor-not-allowed opacity-60"
+              >
+                <Lock className="h-3 w-3 text-amber-500 dark:text-amber-400 shrink-0" />
+                <span>รายได้รวม</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => setShowIncome(!showIncome)}
+                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-semibold transition border ${
+                  showIncome
+                    ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-700'
+                    : 'border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-800/40 line-through'
+                }`}
+              >
+                <span className="h-2 w-2 rounded-full bg-blue-500" />
+                <span>รายได้รวม</span>
+              </button>
+            )}
 
             <button
               onClick={() => setShowOil(!showOil)}
@@ -377,7 +429,7 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
         )}
 
         {/* Selected Data Point Banner / Tooltip */}
-        {selectedEntry && mode !== 'dow' && (
+        {selectedEntry && effectiveMode !== 'dow' && (
           <div className="mt-4 relative rounded-xl border border-emerald-300 bg-emerald-50/70 p-3.5 text-xs text-slate-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-slate-200 animate-fade-in">
             <button
               onClick={() => setSelectedEntry(null)}
@@ -390,15 +442,9 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
               <div className="font-bold flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300">
                 <span>📅 {fmtDateSlash(selectedEntry.date)} ({fmtDateTh(selectedEntry.date)})</span>
                 {isOdometerOnlyEntry(selectedEntry) ? (
-                  isGuest ? (
-                    <span className="rounded bg-slate-200 px-1.5 py-0.2 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-400">
-                      วันหยุด
-                    </span>
-                  ) : (
-                    <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                      📟 บันทึกไมล์ (ไม่ได้วิ่งงาน)
-                    </span>
-                  )
+                  <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                    📟 บันทึกไมล์ (ไม่ได้วิ่งงาน)
+                  </span>
                 ) : (
                   !isWorkDay(selectedEntry) && (
                     <span className="rounded bg-slate-200 px-1.5 py-0.2 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-400">
@@ -408,15 +454,14 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
                 )}
               </div>
               {isOdometerOnlyEntry(selectedEntry) ? (
-                isGuest ? (
-                  <div className="font-black text-sm text-slate-400 dark:text-slate-500">
-                    กำไรสุทธิ: —
-                  </div>
-                ) : (
-                  <div className="font-black text-sm text-blue-700 dark:text-blue-400 font-mono">
-                    เลขไมล์: {odometerValue(selectedEntry)?.toLocaleString('th-TH')} กม.
-                  </div>
-                )
+                <div className="font-black text-sm text-blue-700 dark:text-blue-400 font-mono">
+                  เลขไมล์: {odometerValue(selectedEntry)?.toLocaleString('th-TH')} กม.
+                </div>
+              ) : isGuest ? (
+                <div className="font-black text-sm text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                  <span>กำไรสุทธิ:</span>
+                  <LockedInline />
+                </div>
               ) : (
                 <div className="font-black text-sm text-emerald-700 dark:text-emerald-400">
                   กำไรสุทธิ: {fmt(profit(selectedEntry))} ฿
@@ -427,25 +472,36 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 text-[11px]">
               <div>
                 <span className="text-slate-500 dark:text-slate-400 block">รายได้ Grab + Tip:</span>
-                <strong className="text-slate-900 dark:text-white font-mono">
-                  {isOdometerOnlyEntry(selectedEntry) ? '—' : `${fmt(income(selectedEntry))} ฿`}
-                </strong>
-                {!isOdometerOnlyEntry(selectedEntry) && (
-                  <span className="text-slate-400 block text-[10px]">
-                    (Grab {fmt(selectedEntry.grab)} | ทิปมือ {fmt(selectedEntry.tip)} | ทิประบบ {fmt(tipSystemValue(selectedEntry))})
-                  </span>
+                {isOdometerOnlyEntry(selectedEntry) ? (
+                  <strong className="text-slate-900 dark:text-white font-mono">—</strong>
+                ) : isGuest ? (
+                  <>
+                    <div className="mt-0.5">
+                      <LockedInline />
+                    </div>
+                    <span className="text-slate-400 block text-[10px] mt-0.5">
+                      (Grab <Lock className="inline h-2.5 w-2.5 text-amber-500 dark:text-amber-400 align-middle" /> •••• | ทิปมือ {fmt(selectedEntry.tip)} | ทิประบบ {fmt(tipSystemValue(selectedEntry))})
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-slate-900 dark:text-white font-mono">
+                      {`${fmt(income(selectedEntry))} ฿`}
+                    </strong>
+                    <span className="text-slate-400 block text-[10px]">
+                      (Grab {fmt(selectedEntry.grab)} | ทิปมือ {fmt(selectedEntry.tip)} | ทิประบบ {fmt(tipSystemValue(selectedEntry))})
+                    </span>
+                  </>
                 )}
               </div>
               <div>
                 <span className="text-slate-500 dark:text-slate-400 block">
-                  {isGuest ? 'ค่าน้ำมัน (ประมาณ):' : 'ค่าน้ำมัน (ประมาณ/จริง):'}
+                  ค่าน้ำมัน (ประมาณ/จริง):
                 </span>
                 <strong className="text-rose-600 dark:text-rose-400 font-mono">
                   {workOil(selectedEntry) > 0 ? `${fmt(workOil(selectedEntry))} ฿` : '—'}
                 </strong>
-                {!isGuest && (
-                  <span className="text-slate-400 block text-[10px]">(เติมจริง {fmt(selectedEntry.oil_real)} ฿)</span>
-                )}
+                <span className="text-slate-400 block text-[10px]">(เติมจริง {fmt(selectedEntry.oil_real)} ฿)</span>
               </div>
               <div>
                 <span className="text-slate-500 dark:text-slate-400 block">จำนวนงาน & ระยะทาง:</span>
@@ -455,17 +511,30 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
               </div>
               <div>
                 <span className="text-slate-500 dark:text-slate-400 block">อัตราเฉลี่ย:</span>
-                <strong className="text-emerald-600 dark:text-emerald-400 font-mono">
-                  {workHours(selectedEntry) > 0 ? `${(profit(selectedEntry) / workHours(selectedEntry)).toFixed(1)} ฿/ชม.` : '—'}
-                  {' '}|{' '}
-                  {workDistance(selectedEntry) > 0 ? `${(income(selectedEntry) / workDistance(selectedEntry)).toFixed(2)} ฿/กม.` : '—'}
-                </strong>
+                {isGuest ? (
+                  <div className="mt-0.5">
+                    <LockedInline />
+                  </div>
+                ) : (
+                  <strong className="text-emerald-600 dark:text-emerald-400 font-mono">
+                    {workHours(selectedEntry) > 0 ? `${(profit(selectedEntry) / workHours(selectedEntry)).toFixed(1)} ฿/ชม.` : '—'}
+                    {' '}|{' '}
+                    {workDistance(selectedEntry) > 0 ? `${(income(selectedEntry) / workDistance(selectedEntry)).toFixed(2)} ฿/กม.` : '—'}
+                  </strong>
+                )}
               </div>
             </div>
-            {!isGuest && selectedEntry.note && (
-              <div className="mt-1.5 text-[10px] text-slate-500 dark:text-slate-400 border-t border-emerald-200/40 dark:border-emerald-800/40 pt-1">
-                📝 หมายเหตุ: {selectedEntry.note}
+            {isGuest ? (
+              <div className="mt-1.5 text-[10px] text-slate-500 dark:text-slate-400 border-t border-emerald-200/40 dark:border-emerald-800/40 pt-1 flex items-center gap-1.5">
+                <span>📝 หมายเหตุ:</span>
+                <LockedInline />
               </div>
+            ) : (
+              selectedEntry.note && (
+                <div className="mt-1.5 text-[10px] text-slate-500 dark:text-slate-400 border-t border-emerald-200/40 dark:border-emerald-800/40 pt-1">
+                  📝 หมายเหตุ: {selectedEntry.note}
+                </div>
+              )
             )}
           </div>
         )}
@@ -474,7 +543,7 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
         <div className="mt-4">
           
           {/* MODE 1: Multi-Metric Area & Line Trend */}
-          {mode === 'trend' && (
+          {effectiveMode === 'trend' && (
             <div className="relative overflow-x-auto">
               <svg
                 viewBox={`0 0 ${svgWidth} ${svgHeight}`}
@@ -490,7 +559,7 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
                 {/* Grid Lines & Y Axis Labels */}
                 {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
                   const y = padding.top + chartH * (1 - ratio);
-                  const val = profitYMax * ratio;
+                  const val = trendYMax * ratio;
                   return (
                     <g key={ratio}>
                       <line
@@ -516,12 +585,12 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
                 })}
 
                 {/* Area Fill for Profit */}
-                {showProfit && areaPathProfit && (
+                {showProfitEffective && areaPathProfit && (
                   <path d={areaPathProfit} fill="url(#profitAreaGrad)" />
                 )}
 
                 {/* Line: Income */}
-                {showIncome && linePathIncome && (
+                {showIncomeEffective && linePathIncome && (
                   <path
                     d={linePathIncome}
                     fill="none"
@@ -546,7 +615,7 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
                 )}
 
                 {/* Line: Net Profit */}
-                {showProfit && linePathProfit && (
+                {showProfitEffective && linePathProfit && (
                   <path
                     d={linePathProfit}
                     fill="none"
@@ -560,6 +629,7 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
                 {/* Interactive Points & X-Axis Dates */}
                 {filteredEntries.map((r, i) => {
                   const pt = pointsProfit[i];
+                  const ptOil = pointsOil[i];
                   const isSelected = selectedEntry?.id === r.id;
                   const isW = isWorkDay(r);
 
@@ -581,13 +651,24 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
                         onClick={() => setSelectedEntry(r)}
                       />
 
-                      {/* Dot for Profit */}
-                      {showProfit && isW && (
+                      {/* Dot for Profit (Admin) or Oil (Guest) */}
+                      {showProfitEffective && isW && (
                         <circle
                           cx={pt.x}
                           cy={pt.y}
                           r={isSelected ? 6 : 3.5}
                           fill={isSelected ? '#059669' : '#10b981'}
+                          stroke="#ffffff"
+                          strokeWidth={isSelected ? 2.5 : 1.5}
+                          className="pointer-events-none transition-all duration-150"
+                        />
+                      )}
+                      {isGuest && showOil && isW && (
+                        <circle
+                          cx={ptOil.x}
+                          cy={ptOil.y}
+                          r={isSelected ? 6 : 3.5}
+                          fill={isSelected ? '#e11d48' : '#f43f5e'}
                           stroke="#ffffff"
                           strokeWidth={isSelected ? 2.5 : 1.5}
                           className="pointer-events-none transition-all duration-150"
@@ -615,7 +696,7 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
           )}
 
           {/* MODE 2: Stacked Revenue & Fuel Breakdown */}
-          {mode === 'breakdown' && (
+          {effectiveMode === 'breakdown' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between text-xs text-slate-500">
                 <span>แตะแท่งกราฟเพื่อดูสัดส่วน: เขียว = กำไรสุทธิ | แดง = ค่าน้ำมัน</span>
@@ -692,7 +773,7 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
           )}
 
           {/* MODE 3: Day-of-Week Performance & Best Day Analysis */}
-          {mode === 'dow' && (
+          {effectiveMode === 'dow' && (
             <div className="space-y-5">
               {/* Strategic Insights Banner */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -788,7 +869,7 @@ export default function AnalyticsCharts({ entries, userRole }: AnalyticsChartsPr
           )}
 
           {/* MODE 4: Efficiency Rates (฿/ชม. และ ฿/กม.) */}
-          {mode === 'efficiency' && (
+          {effectiveMode === 'efficiency' && (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-4">
