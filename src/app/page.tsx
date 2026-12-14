@@ -214,7 +214,7 @@ export default function HomePage() {
         setActiveTab={setActiveTab}
         isRealtime={isRealtime}
         fuelSettings={fuelSettings}
-        onOpenFuelModal={userRole === 'admin' ? () => setIsFuelModalOpen(true) : undefined}
+        onOpenFuelModal={() => setIsFuelModalOpen(true)}
         onOpenLineModal={userRole === 'admin' ? () => setIsLineModalOpen(true) : undefined}
         darkMode={darkMode}
         setDarkMode={setDarkMode}
@@ -248,25 +248,24 @@ export default function HomePage() {
         {activeTab === 'monthly' && <MonthlyTab entries={entries} />}
       </main>
 
+      {/* Fuel Settings Modal (Admin editable, Guest read-only) */}
+      <FuelSettingsModal
+        key={`${isFuelModalOpen}-${fuelSettings.brand}-${fuelSettings.fuel_type}-${fuelSettings.rate_km_per_l}-${fuelSettings.manual_price ?? ''}`}
+        isOpen={isFuelModalOpen}
+        onClose={() => setIsFuelModalOpen(false)}
+        fuelSettings={fuelSettings}
+        onUpdated={(newSettings) => setFuelSettings(newSettings)}
+        userRole={userRole}
+      />
+
       {/* Admin-only Modals */}
       {userRole === 'admin' && (
-        <>
-          <FuelSettingsModal
-            key={`${isFuelModalOpen}-${fuelSettings.brand}-${fuelSettings.fuel_type}-${fuelSettings.rate_km_per_l}-${fuelSettings.manual_price ?? ''}`}
-            isOpen={isFuelModalOpen}
-            onClose={() => setIsFuelModalOpen(false)}
-            fuelSettings={fuelSettings}
-            onUpdated={(newSettings) => setFuelSettings(newSettings)}
-            userRole={userRole}
-          />
-
-          <LineSettingsModal
-            isOpen={isLineModalOpen}
-            onClose={() => setIsLineModalOpen(false)}
-            userRole={userRole}
-            entries={entries}
-          />
-        </>
+        <LineSettingsModal
+          isOpen={isLineModalOpen}
+          onClose={() => setIsLineModalOpen(false)}
+          userRole={userRole}
+          entries={entries}
+        />
       )}
     </div>
   );

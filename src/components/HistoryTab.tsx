@@ -42,6 +42,21 @@ const fmtCompact = (n: number): string => {
   return n.toLocaleString('th-TH', { maximumFractionDigits: 2 });
 };
 
+/** Masked cell placeholder shown in Guest Mode for locked financial/note columns. */
+function LockedCell({ align = 'right' }: { align?: 'left' | 'right' }) {
+  return (
+    <span
+      title="เฉพาะผู้ดูแลระบบ (Admin)"
+      className={`inline-flex items-center gap-1 rounded-md border border-slate-200/80 bg-slate-100/80 px-1.5 py-0.5 text-[11px] font-mono text-slate-400 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-500 select-none ${
+        align === 'right' ? 'ml-auto' : ''
+      }`}
+    >
+      <Lock className="h-2.5 w-2.5 text-amber-500/90 dark:text-amber-400/90 shrink-0" />
+      <span>••••</span>
+    </span>
+  );
+}
+
 export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole }: HistoryTabProps) {
   const isGuest = userRole === 'guest';
   const [searchTerm, setSearchTerm] = useState('');
@@ -142,30 +157,32 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
     }
 
     // Profit Filter (Ranges: 300-399.99, 400-499.99, etc.)
-    if (profitFilter === 'profit_300_399') {
-      list = list.filter((r) => {
-        const p = profit(r);
-        return p >= 300 && p < 400;
-      });
-    } else if (profitFilter === 'profit_400_499') {
-      list = list.filter((r) => {
-        const p = profit(r);
-        return p >= 400 && p < 500;
-      });
-    } else if (profitFilter === 'profit_500_599') {
-      list = list.filter((r) => {
-        const p = profit(r);
-        return p >= 500 && p < 600;
-      });
-    } else if (profitFilter === 'profit_gte600') {
-      list = list.filter((r) => profit(r) >= 600);
-    } else if (profitFilter === 'profit_lt300') {
-      list = list.filter((r) => {
-        const p = profit(r);
-        return isWorkDay(r) && p > 0 && p < 300;
-      });
-    } else if (profitFilter === 'loss') {
-      list = list.filter((r) => isWorkDay(r) && profit(r) <= 0);
+    if (!isGuest) {
+      if (profitFilter === 'profit_300_399') {
+        list = list.filter((r) => {
+          const p = profit(r);
+          return p >= 300 && p < 400;
+        });
+      } else if (profitFilter === 'profit_400_499') {
+        list = list.filter((r) => {
+          const p = profit(r);
+          return p >= 400 && p < 500;
+        });
+      } else if (profitFilter === 'profit_500_599') {
+        list = list.filter((r) => {
+          const p = profit(r);
+          return p >= 500 && p < 600;
+        });
+      } else if (profitFilter === 'profit_gte600') {
+        list = list.filter((r) => profit(r) >= 600);
+      } else if (profitFilter === 'profit_lt300') {
+        list = list.filter((r) => {
+          const p = profit(r);
+          return isWorkDay(r) && p > 0 && p < 300;
+        });
+      } else if (profitFilter === 'loss') {
+        list = list.filter((r) => isWorkDay(r) && profit(r) <= 0);
+      }
     }
 
     if (searchTerm.trim()) {
@@ -179,9 +196,14 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
       );
     }
 
-    // Sorting
+    // Sorting (ignore locked financial sorts in Guest Mode)
+    const effectiveSort =
+      isGuest && (sortBy === 'profit_desc' || sortBy === 'profit_asc' || sortBy === 'income_desc')
+        ? 'date_desc'
+        : sortBy;
+
     list.sort((a, b) => {
-      switch (sortBy) {
+      switch (effectiveSort) {
         case 'date_asc':
           return a.date.localeCompare(b.date);
         case 'profit_desc':
@@ -213,17 +235,21 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
 
   // Active filter count
   const activeFilterCount = useMemo(() => {
+    const effectiveSort =
+      isGuest && (sortBy === 'profit_desc' || sortBy === 'profit_asc' || sortBy === 'income_desc')
+        ? 'date_desc'
+        : sortBy;
     let count = 0;
     if (searchTerm.trim()) count++;
     if (selectedMonth !== 'all') count++;
     if (typeFilter !== 'all') count++;
     if (dowFilter !== 'all') count++;
     if (tipFilter !== 'all') count++;
-    if (incFilter !== 'all') count++;
-    if (profitFilter !== 'all') count++;
-    if (sortBy !== 'date_desc') count++;
+    if (!isGuest && incFilter !== 'all') count++;
+    if (!isGuest && profitFilter !== 'all') count++;
+    if (effectiveSort !== 'date_desc') count++;
     return count;
-  }, [searchTerm, selectedMonth, typeFilter, dowFilter, tipFilter, incFilter, profitFilter, sortBy]);
+  }, [searchTerm, selectedMonth, typeFilter, dowFilter, tipFilter, incFilter, profitFilter, sortBy, isGuest]);
 
   const hasActiveFilters = activeFilterCount > 0;
 
@@ -669,7 +695,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
         </div>
 
         {/* Row 3: Dropdowns for Day of Week, Tip, Profit, Sort Order & Reset */}
-        <div className={`grid grid-cols-2 sm:grid-cols-3 ${isGuest ? 'lg:grid-cols-5' : 'lg:grid-cols-6'} gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 text-xs`}>
+        <div className={`grid grid-cols-2 ${isGuest ? 'sm:grid-cols-4' : 'sm:grid-cols-3 lg:grid-cols-6'} gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 text-xs`}>
           {/* Day of Week Dropdown */}
           <div className="relative">
             <label className="block text-[10px] text-slate-400 font-medium mb-1">วันในสัปดาห์</label>
@@ -728,22 +754,24 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
           )}
 
           {/* Profit Filter Dropdown */}
-          <div className="relative">
-            <label className="block text-[10px] text-slate-400 font-medium mb-1">ระดับกำไร</label>
-            <select
-              value={profitFilter}
-              onChange={(e) => setProfitFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-800 dark:bg-slate-800 dark:text-slate-200"
-            >
-              <option value="all">💰 กำไรทุกระดับ</option>
-              <option value="profit_300_399">💵 300 – 399.99 บาท</option>
-              <option value="profit_400_499">💵 400 – 499.99 บาท</option>
-              <option value="profit_500_599">💵 500 – 599.99 บาท</option>
-              <option value="profit_gte600">💎 600 บาทขึ้นไป (600+ ฿)</option>
-              <option value="profit_lt300">💵 ต่ำกว่า 300 บาท (&lt; 300 ฿)</option>
-              <option value="loss">🔻 ขาดทุน/ไม่คุ้มน้ำมัน (≤ 0 ฿)</option>
-            </select>
-          </div>
+          {!isGuest && (
+            <div className="relative">
+              <label className="block text-[10px] text-slate-400 font-medium mb-1">ระดับกำไร</label>
+              <select
+                value={profitFilter}
+                onChange={(e) => setProfitFilter(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:border-emerald-500 focus:outline-none dark:border-slate-800 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <option value="all">💰 กำไรทุกระดับ</option>
+                <option value="profit_300_399">💵 300 – 399.99 บาท</option>
+                <option value="profit_400_499">💵 400 – 499.99 บาท</option>
+                <option value="profit_500_599">💵 500 – 599.99 บาท</option>
+                <option value="profit_gte600">💎 600 บาทขึ้นไป (600+ ฿)</option>
+                <option value="profit_lt300">💵 ต่ำกว่า 300 บาท (&lt; 300 ฿)</option>
+                <option value="loss">🔻 ขาดทุน/ไม่คุ้มน้ำมัน (≤ 0 ฿)</option>
+              </select>
+            </div>
+          )}
 
           {/* Sort By Dropdown */}
           <div className="relative">
@@ -755,9 +783,13 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
             >
               <option value="date_desc">📅 วันที่: ล่าสุด → เก่าสุด</option>
               <option value="date_asc">📅 วันที่: เก่าสุด → ล่าสุด</option>
-              <option value="profit_desc">💰 กำไรสุทธิ: มากสุด</option>
-              <option value="profit_asc">💰 กำไรสุทธิ: น้อยสุด</option>
-              <option value="income_desc">📈 รายได้รวม: มากสุด</option>
+              {!isGuest && (
+                <>
+                  <option value="profit_desc">💰 กำไรสุทธิ: มากสุด</option>
+                  <option value="profit_asc">💰 กำไรสุทธิ: น้อยสุด</option>
+                  <option value="income_desc">📈 รายได้รวม: มากสุด</option>
+                </>
+              )}
               <option value="trips_desc">🛵 จำนวนงาน: มากสุด</option>
               <option value="tip_desc">🎁 รวมทิปทั้งหมด: มากสุด</option>
               <option value="tip_hand_desc">👋 Tip มือ: มากสุด</option>
@@ -768,7 +800,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
           </div>
 
           {/* Reset Filters Button */}
-          <div className={`flex flex-col justify-end ${isGuest ? 'col-span-2 sm:col-span-2 lg:col-span-1' : 'col-span-2 sm:col-span-3 lg:col-span-1'}`}>
+          <div className={`flex flex-col justify-end ${isGuest ? 'col-span-1' : 'col-span-2 sm:col-span-3 lg:col-span-1'}`}>
             {hasActiveFilters ? (
               <button
                 onClick={resetFilters}
@@ -797,11 +829,33 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
           </span>
           <span>•</span>
           <span>
-            กำไรสุทธิ: <strong className="font-bold text-emerald-700 dark:text-emerald-400 font-mono">{fmt(filterStats.sumProfit)} ฿</strong>
+            กำไรสุทธิ:{' '}
+            {isGuest ? (
+              <span
+                title="เฉพาะผู้ดูแลระบบ (Admin)"
+                className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400 select-none"
+              >
+                <Lock className="h-3 w-3 text-amber-500 dark:text-amber-400" />
+                <span>ล็อค</span>
+              </span>
+            ) : (
+              <strong className="font-bold text-emerald-700 dark:text-emerald-400 font-mono">{fmt(filterStats.sumProfit)} ฿</strong>
+            )}
           </span>
           <span>•</span>
           <span>
-            รายได้รวม: <strong className="font-bold text-slate-900 dark:text-white font-mono">{fmt(filterStats.sumIncome)} ฿</strong>
+            รายได้รวม:{' '}
+            {isGuest ? (
+              <span
+                title="เฉพาะผู้ดูแลระบบ (Admin)"
+                className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400 select-none"
+              >
+                <Lock className="h-3 w-3 text-amber-500 dark:text-amber-400" />
+                <span>ล็อค</span>
+              </span>
+            ) : (
+              <strong className="font-bold text-slate-900 dark:text-white font-mono">{fmt(filterStats.sumIncome)} ฿</strong>
+            )}
           </span>
           <span>•</span>
           <span>
@@ -872,21 +926,65 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold tracking-wide text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
                 <th className="sticky left-0 z-20 bg-slate-100 dark:bg-slate-800 px-2.5 py-2.5 whitespace-nowrap border-r border-slate-200 dark:border-slate-700 shadow-[2px_0_4px_-1px_rgba(0,0,0,0.06)] dark:shadow-[2px_0_4px_-1px_rgba(0,0,0,0.35)]">วันที่</th>
                 <th className="px-2 py-2.5 whitespace-nowrap text-right text-violet-600 dark:text-violet-400">งาน</th>
-                <th className="px-2 py-2.5 whitespace-nowrap text-right">Grab (฿)</th>
+                <th
+                  className="px-2 py-2.5 whitespace-nowrap text-right"
+                  title={isGuest ? 'เฉพาะผู้ดูแลระบบ (Admin)' : undefined}
+                >
+                  <span className="inline-flex items-center justify-end gap-1">
+                    <span>Grab (฿)</span>
+                    {isGuest && <Lock className="h-3 w-3 text-amber-500 dark:text-amber-400 shrink-0" />}
+                  </span>
+                </th>
                 <th className="px-2 py-2.5 whitespace-nowrap text-right text-orange-600 dark:text-orange-400">ทิป (฿)</th>
-                <th className="px-2 py-2.5 whitespace-nowrap text-right font-bold text-emerald-600 dark:text-emerald-400">รวม (฿)</th>
+                <th
+                  className="px-2 py-2.5 whitespace-nowrap text-right font-bold text-emerald-600 dark:text-emerald-400"
+                  title={isGuest ? 'เฉพาะผู้ดูแลระบบ (Admin)' : undefined}
+                >
+                  <span className="inline-flex items-center justify-end gap-1">
+                    <span>รวม (฿)</span>
+                    {isGuest && <Lock className="h-3 w-3 text-amber-500 dark:text-amber-400 shrink-0" />}
+                  </span>
+                </th>
                 <th className="px-2 py-2.5 whitespace-nowrap text-right">ระยะทาง</th>
                 <th className="px-2 py-2.5 whitespace-nowrap text-right text-rose-500">น้ำมัน (฿)</th>
-                {!isGuest && (
-                  <>
-                    <th className="px-2 py-2.5 whitespace-nowrap text-right">เติมจริง (฿)</th>
-                    <th className="px-2 py-2.5 whitespace-nowrap text-right">เครดิต (฿)</th>
-                    <th className="px-2 py-2.5 whitespace-nowrap text-right">ถอน (฿)</th>
-                  </>
-                )}
+                <th className="px-2 py-2.5 whitespace-nowrap text-right">เติมจริง (฿)</th>
+                <th
+                  className="px-2 py-2.5 whitespace-nowrap text-right"
+                  title={isGuest ? 'เฉพาะผู้ดูแลระบบ (Admin)' : undefined}
+                >
+                  <span className="inline-flex items-center justify-end gap-1">
+                    <span>เครดิต (฿)</span>
+                    {isGuest && <Lock className="h-3 w-3 text-amber-500 dark:text-amber-400 shrink-0" />}
+                  </span>
+                </th>
+                <th
+                  className="px-2 py-2.5 whitespace-nowrap text-right"
+                  title={isGuest ? 'เฉพาะผู้ดูแลระบบ (Admin)' : undefined}
+                >
+                  <span className="inline-flex items-center justify-end gap-1">
+                    <span>ถอน (฿)</span>
+                    {isGuest && <Lock className="h-3 w-3 text-amber-500 dark:text-amber-400 shrink-0" />}
+                  </span>
+                </th>
                 <th className="px-2 py-2.5 whitespace-nowrap text-right">ชม.</th>
-                <th className="px-2 py-2.5 whitespace-nowrap text-right font-black">กำไรสุทธิ</th>
-                {!isGuest && <th className="px-2 py-2.5 whitespace-nowrap">หมายเหตุ</th>}
+                <th
+                  className="px-2 py-2.5 whitespace-nowrap text-right font-black"
+                  title={isGuest ? 'เฉพาะผู้ดูแลระบบ (Admin)' : undefined}
+                >
+                  <span className="inline-flex items-center justify-end gap-1">
+                    <span>กำไรสุทธิ</span>
+                    {isGuest && <Lock className="h-3 w-3 text-amber-500 dark:text-amber-400 shrink-0" />}
+                  </span>
+                </th>
+                <th
+                  className="px-2 py-2.5 whitespace-nowrap"
+                  title={isGuest ? 'เฉพาะผู้ดูแลระบบ (Admin)' : undefined}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <span>หมายเหตุ</span>
+                    {isGuest && <Lock className="h-3 w-3 text-amber-500 dark:text-amber-400 shrink-0" />}
+                  </span>
+                </th>
                 {!isGuest && (
                   <th className="sticky right-0 z-20 bg-slate-100 dark:bg-slate-800 px-2 py-2.5 text-center whitespace-nowrap border-l border-slate-200 dark:border-slate-700 shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.06)] dark:shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.35)]">
                     จัดการ
@@ -897,7 +995,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredEntries.length === 0 ? (
                 <tr>
-                  <td colSpan={isGuest ? 9 : 14} className="py-12 text-center text-slate-400">
+                  <td colSpan={isGuest ? 13 : 14} className="py-12 text-center text-slate-400">
                     ไม่พบรายการข้อมูลตามตัวกรอง
                   </td>
                 </tr>
@@ -951,7 +1049,13 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                         )}
                       </td>
                       <td className="whitespace-nowrap px-2 py-2 text-right font-mono font-medium">
-                        {Number(r.grab) > 0 ? fmt(r.grab) : <span className="text-slate-300 font-sans font-normal">—</span>}
+                        {isGuest ? (
+                          <LockedCell align="right" />
+                        ) : Number(r.grab) > 0 ? (
+                          fmt(r.grab)
+                        ) : (
+                          <span className="text-slate-300 font-sans font-normal">—</span>
+                        )}
                       </td>
                       <td
                         className="whitespace-nowrap px-2 py-2 text-right text-orange-600 dark:text-orange-400 font-medium"
@@ -990,16 +1094,16 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                         )}
                       </td>
                       <td className="whitespace-nowrap px-2 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                        {isOdoOnly ? <span className="text-slate-300 font-sans font-normal">—</span> : fmt(income(r))}
+                        {isGuest ? (
+                          <LockedCell align="right" />
+                        ) : isOdoOnly ? (
+                          <span className="text-slate-300 font-sans font-normal">—</span>
+                        ) : (
+                          fmt(income(r))
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-2 py-2 text-right font-bold text-blue-600 dark:text-blue-400">
-                        {isGuest ? (
-                          distVal !== '—' ? (
-                            <div className="font-mono">{distVal} กม.</div>
-                          ) : (
-                            <span className="text-slate-300 font-normal">—</span>
-                          )
-                        ) : isOdoOnly && odoVal !== null ? (
+                        {isOdoOnly && odoVal !== null ? (
                           <div className="flex flex-col items-end gap-0.5">
                             <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 text-[11px] font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 font-mono">
                               <span>📟</span>
@@ -1029,19 +1133,27 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                       <td className="whitespace-nowrap px-2 py-2 text-right font-mono font-medium text-rose-600 dark:text-rose-400">
                         {wOil > 0 ? fmt(wOil) : <span className="text-slate-300 font-sans font-normal">—</span>}
                       </td>
-                      {!isGuest && (
-                        <>
-                          <td className="whitespace-nowrap px-2 py-2 text-right font-mono text-slate-600 dark:text-slate-400">
-                            {oilReal > 0 ? fmt(oilReal) : <span className="text-slate-300 font-sans">—</span>}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-2 text-right font-mono text-slate-600 dark:text-slate-400">
-                            {creditVal > 0 ? fmt(creditVal) : <span className="text-slate-300 font-sans">—</span>}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-2 text-right font-mono text-slate-600 dark:text-slate-400">
-                            {withdrawVal > 0 ? fmt(withdrawVal) : <span className="text-slate-300 font-sans">—</span>}
-                          </td>
-                        </>
-                      )}
+                      <td className="whitespace-nowrap px-2 py-2 text-right font-mono text-slate-600 dark:text-slate-400">
+                        {oilReal > 0 ? fmt(oilReal) : <span className="text-slate-300 font-sans">—</span>}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right font-mono text-slate-600 dark:text-slate-400">
+                        {isGuest ? (
+                          <LockedCell align="right" />
+                        ) : creditVal > 0 ? (
+                          fmt(creditVal)
+                        ) : (
+                          <span className="text-slate-300 font-sans">—</span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right font-mono text-slate-600 dark:text-slate-400">
+                        {isGuest ? (
+                          <LockedCell align="right" />
+                        ) : withdrawVal > 0 ? (
+                          fmt(withdrawVal)
+                        ) : (
+                          <span className="text-slate-300 font-sans">—</span>
+                        )}
+                      </td>
                       <td
                         className="whitespace-nowrap px-2 py-2 text-right text-slate-600 dark:text-slate-300 font-mono font-medium"
                         title={wHours > 0 ? `${wHours.toFixed(2)} ชม.` : undefined}
@@ -1049,10 +1161,12 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                         {wHours > 0 ? formatDuration(wHours, 'short') : <span className="text-slate-300 font-sans font-normal">—</span>}
                       </td>
                       <td className="whitespace-nowrap px-2 py-2 text-right font-black">
-                        {isOdoOnly ? (
+                        {isGuest ? (
+                          <LockedCell align="right" />
+                        ) : isOdoOnly ? (
                           <span
                             className="text-xs font-medium text-slate-400 dark:text-slate-500"
-                            title={isGuest ? undefined : 'บันทึกเฉพาะเลขไมล์ ไม่คิดกำไร'}
+                            title="บันทึกเฉพาะเลขไมล์ ไม่คิดกำไร"
                           >
                             —
                           </span>
@@ -1062,27 +1176,30 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                           </span>
                         )}
                       </td>
-                      {!isGuest && (
-                        <td className="max-w-[140px] px-2 py-2 text-[11px] text-slate-500 dark:text-slate-400" title={r.note || ''}>
-                          {r.note ? (
-                            <div className="flex items-center gap-1 flex-wrap">
-                              {checkHasSpecialInc(r.note) && (
-                                <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-orange-100 text-orange-800 dark:bg-orange-950/70 dark:text-orange-300 shrink-0">
-                                  🔥 อินพิเศษ
-                                </span>
-                              )}
-                              {checkHasGemInc(r.note) && (
-                                <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300 shrink-0">
-                                  💎 อินเพชร
-                                </span>
-                              )}
-                              <span className="truncate">{r.note}</span>
-                            </div>
-                          ) : (
-                            <span className="text-slate-300">—</span>
-                          )}
-                        </td>
-                      )}
+                      <td
+                        className="max-w-[140px] px-2 py-2 text-[11px] text-slate-500 dark:text-slate-400"
+                        title={isGuest ? 'เฉพาะผู้ดูแลระบบ (Admin)' : (r.note || '')}
+                      >
+                        {isGuest ? (
+                          <LockedCell align="left" />
+                        ) : r.note ? (
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {checkHasSpecialInc(r.note) && (
+                              <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-orange-100 text-orange-800 dark:bg-orange-950/70 dark:text-orange-300 shrink-0">
+                                🔥 อินพิเศษ
+                              </span>
+                            )}
+                            {checkHasGemInc(r.note) && (
+                              <span className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-950/70 dark:text-purple-300 shrink-0">
+                                💎 อินเพชร
+                              </span>
+                            )}
+                            <span className="truncate">{r.note}</span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
                       {!isGuest && (
                         <td
                           className={`sticky right-0 z-10 ${
