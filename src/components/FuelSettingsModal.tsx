@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { FuelSettings, UserRole } from '@/types';
 import { supabase } from '@/lib/supabase';
+import { IS_PUBLIC_MULTI_USER, DEFAULT_FUEL_RATE_KM_PER_L } from '@/lib/appConfig';
 import { getNowThaiIso } from '@/lib/utils';
 import { X, RefreshCw, Fuel } from 'lucide-react';
 
@@ -13,6 +14,7 @@ interface FuelSettingsModalProps {
   fuelSettings: FuelSettings;
   onUpdated: (newSettings: FuelSettings) => void;
   userRole?: UserRole | null;
+  userId?: string | null;
 }
 
 export default function FuelSettingsModal({
@@ -21,10 +23,11 @@ export default function FuelSettingsModal({
   fuelSettings,
   onUpdated,
   userRole,
+  userId,
 }: FuelSettingsModalProps) {
   const [brand, setBrand] = useState<'bcp' | 'ptt'>(fuelSettings.brand || 'bcp');
   const [fuelType, setFuelType] = useState<string>(fuelSettings.fuel_type || 'gasohol_95');
-  const [rate, setRate] = useState<number>(fuelSettings.rate_km_per_l || 71.4);
+  const [rate, setRate] = useState<number>(fuelSettings.rate_km_per_l || DEFAULT_FUEL_RATE_KM_PER_L);
   const [manualPrice, setManualPrice] = useState<string>(fuelSettings.manual_price ? fuelSettings.manual_price.toString() : '');
   const [isFetching, setIsFetching] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string>('');
@@ -65,17 +68,39 @@ export default function FuelSettingsModal({
           const dateStr = json.date || new Date().toLocaleDateString('th-TH');
           
           const updated: FuelSettings = {
-            ...fuelSettings,
             brand,
             fuel_type: fuelType,
             rate_km_per_l: rate,
             manual_price: manualPrice ? parseFloat(manualPrice) : null,
             last_fetched_price: price,
             last_fetched_date: dateStr,
+            ...(IS_PUBLIC_MULTI_USER && userId ? { user_id: userId } : { id: 1 }),
           };
 
-          const { error } = await supabase.from('fuel_settings').upsert({ id: 1, ...updated, updated_at: getNowThaiIso() });
-          if (error) throw error;
+          if (IS_PUBLIC_MULTI_USER) {
+            if (!userId) throw new Error('ไม่พบข้อมูลบัญชีผู้ใช้');
+            const { error } = await supabase
+              .from('fuel_settings')
+              .upsert(
+                {
+                  user_id: userId,
+                  brand: updated.brand,
+                  fuel_type: updated.fuel_type,
+                  rate_km_per_l: updated.rate_km_per_l,
+                  manual_price: updated.manual_price,
+                  last_fetched_price: updated.last_fetched_price,
+                  last_fetched_date: updated.last_fetched_date,
+                  updated_at: getNowThaiIso(),
+                },
+                { onConflict: 'user_id' }
+              );
+            if (error) throw error;
+          } else {
+            const { error } = await supabase
+              .from('fuel_settings')
+              .upsert({ id: 1, ...updated, updated_at: getNowThaiIso() });
+            if (error) throw error;
+          }
           onUpdated(updated);
           setStatusMsg(`✅ อัปเดตราคาสำเร็จ: ${price.toFixed(2)} บาท/ลิตร (${dateStr})`);
         } else {
@@ -97,16 +122,40 @@ export default function FuelSettingsModal({
       return;
     }
     const updated: FuelSettings = {
-      ...fuelSettings,
       brand,
       fuel_type: fuelType,
       rate_km_per_l: rate,
       manual_price: manualPrice ? parseFloat(manualPrice) : null,
+      last_fetched_price: fuelSettings.last_fetched_price,
+      last_fetched_date: fuelSettings.last_fetched_date,
+      ...(IS_PUBLIC_MULTI_USER && userId ? { user_id: userId } : { id: 1 }),
     };
 
     try {
-      const { error } = await supabase.from('fuel_settings').upsert({ id: 1, ...updated, updated_at: getNowThaiIso() });
-      if (error) throw error;
+      if (IS_PUBLIC_MULTI_USER) {
+        if (!userId) throw new Error('ไม่พบข้อมูลบัญชีผู้ใช้');
+        const { error } = await supabase
+          .from('fuel_settings')
+          .upsert(
+            {
+              user_id: userId,
+              brand: updated.brand,
+              fuel_type: updated.fuel_type,
+              rate_km_per_l: updated.rate_km_per_l,
+              manual_price: updated.manual_price,
+              last_fetched_price: updated.last_fetched_price,
+              last_fetched_date: updated.last_fetched_date,
+              updated_at: getNowThaiIso(),
+            },
+            { onConflict: 'user_id' }
+          );
+        if (error) throw error;
+      } else {
+        const { error } = await supabase
+          .from('fuel_settings')
+          .upsert({ id: 1, ...updated, updated_at: getNowThaiIso() });
+        if (error) throw error;
+      }
       onUpdated(updated);
       onClose();
     } catch (err: unknown) {
@@ -154,7 +203,9 @@ export default function FuelSettingsModal({
               onChange={(e) => setFuelType(e.target.value)}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-base sm:text-sm font-medium dark:border-slate-800 dark:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              <option value="gasohol_95">แก๊สโซฮอล์ 95 (แนะนำสำหรับ Wave 125i)</option>
+              <option value="gasohol_95">
+                {IS_PUBLIC_MULTI_USER ? 'แก๊สโซฮอล์ 95' : 'แก๊สโซฮอล์ 95 (แนะนำสำหรับ Wave 125i)'}
+              </option>
               <option value="gasohol_91">แก๊สโซฮอล์ 91</option>
               <option value="gasohol_e20">แก๊สโซฮอล์ E20</option>
               <option value="diesel">ดีเซล</option>
@@ -172,11 +223,19 @@ export default function FuelSettingsModal({
               step="any"
               disabled={isGuest}
               value={rate}
-              onChange={(e) => setRate(parseFloat(e.target.value) || 71.4)}
+              onChange={(e) => setRate(parseFloat(e.target.value) || DEFAULT_FUEL_RATE_KM_PER_L)}
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-base sm:text-sm font-bold dark:border-slate-800 dark:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed"
             />
             <small className="mt-1 block text-[11px] text-slate-400">
-              Honda Wave 125i (2026) ค่ามาตรฐานจากโรงงานคือ <strong>71.4 กม./ลิตร</strong>
+              {IS_PUBLIC_MULTI_USER ? (
+                <>
+                  ค่าเฉลี่ยรถจักรยานยนต์ทั่วไปอยู่ที่ประมาณ <strong>45 – 70 กม./ลิตร</strong> (ปรับตามรุ่นรถของคุณได้)
+                </>
+              ) : (
+                <>
+                  Honda Wave 125i (2026) ค่ามาตรฐานจากโรงงานคือ <strong>71.4 กม./ลิตร</strong>
+                </>
+              )}
             </small>
           </div>
 

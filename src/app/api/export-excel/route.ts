@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLineFeatureEnabledServer } from '@/lib/appConfig';
 import { Entry } from '@/types';
 import { getSupabaseAdmin } from '@/lib/supabaseAdmin';
 import { verifyExcelExportToken } from '@/lib/exportToken';
@@ -9,6 +10,9 @@ export const dynamic = 'force-dynamic';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function GET(req: NextRequest) {
+  if (!isLineFeatureEnabledServer()) {
+    return NextResponse.json({ success: false, error: 'LINE feature is disabled' }, { status: 404 });
+  }
   const sp = req.nextUrl.searchParams;
   const start = sp.get('start')?.trim() || '';
   const end = sp.get('end')?.trim() || '';

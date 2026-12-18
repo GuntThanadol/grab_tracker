@@ -1,5 +1,6 @@
 export interface Entry {
   id: string;
+  user_id?: string;
   date: string;
   grab: number;
   tip: number;
@@ -19,6 +20,7 @@ export interface Entry {
 
 export interface FuelSettings {
   id?: number;
+  user_id?: string;
   brand: 'bcp' | 'ptt';
   fuel_type: string;
   rate_km_per_l: number;
@@ -29,7 +31,7 @@ export interface FuelSettings {
 
 export type TabType = 'dashboard' | 'entry' | 'history' | 'monthly';
 
-export type UserRole = 'admin' | 'guest';
+export type UserRole = 'admin' | 'user' | 'guest';
 
 export interface PendingBotAction {
   type: 'upsert_entry' | 'delete_entry';

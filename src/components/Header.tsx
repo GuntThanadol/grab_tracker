@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { TabType, FuelSettings, UserRole } from '@/types';
-import { LayoutDashboard, PlusCircle, History, Calendar, Fuel, Settings2, Moon, Sun, Wifi, WifiOff, LogOut, Bell, Lock } from 'lucide-react';
+import { LayoutDashboard, PlusCircle, History, Calendar, Fuel, Settings2, Moon, Sun, Wifi, WifiOff, LogOut, Bell, Lock, UserCheck } from 'lucide-react';
 
 interface HeaderProps {
   activeTab: TabType;
@@ -14,6 +14,7 @@ interface HeaderProps {
   darkMode: boolean;
   setDarkMode: (val: boolean) => void;
   userRole: UserRole | null;
+  userLabel?: string | null;
   onLogout: () => void;
 }
 
@@ -27,6 +28,7 @@ export default function Header({
   darkMode,
   setDarkMode,
   userRole,
+  userLabel,
   onLogout,
 }: HeaderProps) {
   const isGuest = userRole === 'guest';
@@ -111,6 +113,14 @@ export default function Header({
             {userRole === 'admin' ? (
               <span className="hidden sm:inline-flex items-center gap-1 rounded-lg bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 border border-amber-500/20">
                 👑 Admin
+              </span>
+            ) : userRole === 'user' ? (
+              <span
+                title={userLabel || 'บัญชีของคุณ'}
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 max-w-[160px]"
+              >
+                <UserCheck className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{userLabel || 'บัญชีของคุณ'}</span>
               </span>
             ) : userRole === 'guest' ? (
               <span className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 px-2 py-0.5 sm:px-2.5 sm:py-1 text-[11px] sm:text-xs font-bold text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">

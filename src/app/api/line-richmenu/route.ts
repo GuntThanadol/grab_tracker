@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLineFeatureEnabledServer } from '@/lib/appConfig';
 import { verifyAdminBearer } from '@/lib/supabaseAdmin';
 import { resolveAppUrl } from '@/lib/lineBotService';
 
 const RICH_MENU_NAME = 'Grab Tracker Smart Menu v1';
 
 export async function POST(req: NextRequest) {
+  if (!isLineFeatureEnabledServer()) {
+    return NextResponse.json({ success: false, error: 'LINE feature is disabled' }, { status: 404 });
+  }
   try {
     const { isAdmin } = await verifyAdminBearer(req);
     if (!isAdmin) {

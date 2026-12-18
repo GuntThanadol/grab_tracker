@@ -4,9 +4,15 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { getAuthorizationHeaders } from '@/lib/auth';
 import {
+  IS_PUBLIC_MULTI_USER,
+  IS_LINE_ENABLED,
+  DEFAULT_FUEL_RATE_KM_PER_L,
+} from '@/lib/appConfig';
+import {
   fmt,
   fmtDateSlash,
   getTodayThai,
+  getScopedStorageKey,
   setLocalCustomTrip,
   setLocalCustomOdometer,
   getPreviousOdometerInfo,
@@ -39,10 +45,12 @@ interface EntryDraft {
   note?: string;
 }
 
-function loadDraft(): EntryDraft {
+function loadDraft(userId?: string | null): EntryDraft {
   if (typeof window === 'undefined') return {};
   try {
-    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    const key = getScopedStorageKey(DRAFT_STORAGE_KEY, userId);
+    if (!key) return {};
+    const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as EntryDraft) : {};
   } catch {
     return {};
@@ -52,12 +60,13 @@ function loadDraft(): EntryDraft {
 interface EntryTabProps {
   entries: Entry[];
   fuelSettings: FuelSettings;
+  userId?: string | null;
   onSuccess: () => void;
 }
 
-export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabProps) {
+export default function EntryTab({ entries, fuelSettings, userId, onSuccess }: EntryTabProps) {
   const today = getTodayThai();
-  const initialDraft = useMemo(() => loadDraft(), []);
+  const initialDraft = useMemo(() => loadDraft(userId), [userId]);
   const [date, setDate] = useState(() => initialDraft.date || today);
   const [odometerOnlyMode, setOdometerOnlyMode] = useState<boolean>(() => initialDraft.odometerOnlyMode ?? false);
   const [distManual, setDistManual] = useState<boolean>(false);
@@ -80,7 +89,7 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
   });
   const [note, setNote] = useState<string>(() => initialDraft.note ?? '');
   const [notifyLine, setNotifyLine] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
+    if (!IS_LINE_ENABLED || typeof window === 'undefined') return false;
     try {
       const auto = localStorage.getItem('grab_line_auto');
       return auto !== null ? auto !== 'false' : true;
@@ -112,11 +121,15 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
         hours: hours !== null && hours > 0 ? String(hours) : '',
         note,
       };
-      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+      const draftKey = getScopedStorageKey(DRAFT_STORAGE_KEY, userId);
+      if (draftKey) {
+        localStorage.setItem(draftKey, JSON.stringify(draft));
+      }
     } catch {
       // ignore storage errors
     }
   }, [
+    userId,
     date,
     odometerOnlyMode,
     grab,
@@ -136,7 +149,7 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
   ]);
 
   const price = fuelSettings.manual_price || fuelSettings.last_fetched_price || 39.09;
-  const rate = fuelSettings.rate_km_per_l || 71.4;
+  const rate = fuelSettings.rate_km_per_l || DEFAULT_FUEL_RATE_KM_PER_L;
 
   // Lookup latest odometer reading strictly before the selected date
   const prevOdoInfo = useMemo(() => getPreviousOdometerInfo(entries, date), [entries, date]);
@@ -255,10 +268,16 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
       return;
     }
 
+    if (IS_PUBLIC_MULTI_USER && !userId) {
+      setToast({ msg: 'ไม่พบข้อมูลบัญชีผู้ใช้ กรุณาเข้าสู่ระบบใหม่อีกครั้ง', type: 'error' });
+      return;
+    }
+
     setLoading(true);
     setToast(null);
 
-    const id = Date.now() + Math.random().toString(36).slice(2, 6);
+    const idPrefix = IS_PUBLIC_MULTI_USER && userId ? `${userId.slice(0, 8)}_` : '';
+    const id = `${idPrefix}${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
 
     const parsedTrips = parseInt(trips, 10);
     const finalTrips = !isNaN(parsedTrips) && parsedTrips > 0 ? parsedTrips : null;
@@ -304,6 +323,7 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
 
     const fullPayload = {
       ...basePayload,
+      ...(IS_PUBLIC_MULTI_USER && userId ? { user_id: userId } : {}),
       tip_system: isOdometerOnly ? 0 : numTipSystem,
       trips: isOdometerOnly ? null : finalTrips,
       odometer: finalOdometer,
@@ -325,9 +345,10 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
       }
 
       const optionalCols = ['tip_system', 'odometer', 'trips'] as const;
+      const conflictTarget = IS_PUBLIC_MULTI_USER ? 'user_id,date' : 'date';
       let currentPayload: Record<string, unknown> = { ...fullPayload };
       for (let attempt = 0; attempt <= optionalCols.length; attempt++) {
-        const { error } = await supabase.from('entries').upsert(currentPayload, { onConflict: 'date' });
+        const { error } = await supabase.from('entries').upsert(currentPayload, { onConflict: conflictTarget });
         if (!error) break;
         const msg = (error.message || '').toLowerCase();
         const missing = optionalCols.filter((col) => col in currentPayload && msg.includes(col));
@@ -347,7 +368,7 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
 
       // Send LINE notification if enabled
       let lineNote = '';
-      if (notifyLine) {
+      if (IS_LINE_ENABLED && notifyLine) {
         try {
           const authorizationHeaders = await getAuthorizationHeaders();
           const lineRes = await fetch('/api/notify-line', {
@@ -373,7 +394,8 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
 
       // Reset form fields & clear saved draft
       try {
-        localStorage.removeItem(DRAFT_STORAGE_KEY);
+        const draftKey = getScopedStorageKey(DRAFT_STORAGE_KEY, userId);
+        if (draftKey) localStorage.removeItem(draftKey);
       } catch {
         // ignore storage errors
       }
@@ -414,7 +436,9 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
               <span>✍️ บันทึกบัญชี Grab ประจำวัน</span>
             </h2>
             <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
-              กรอกระยะทางเพื่อคำนวณค่าน้ำมันอัตโนมัติ (Wave 125i @ {rate} กม./ลิตร)
+              {IS_PUBLIC_MULTI_USER
+                ? `กรอกระยะทางเพื่อคำนวณค่าน้ำมันอัตโนมัติ (อัตราสิ้นเปลือง ${rate} กม./ลิตร)`
+                : `กรอกระยะทางเพื่อคำนวณค่าน้ำมันอัตโนมัติ (Wave 125i @ ${rate} กม./ลิตร)`}
             </p>
           </div>
           <div className="text-right shrink-0">
@@ -817,7 +841,7 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  🏦 ถอนเข้ากรุงศรี (บาท)
+                  {IS_PUBLIC_MULTI_USER ? '🏦 ถอนเข้าบัญชีธนาคาร (บาท)' : '🏦 ถอนเข้ากรุงศรี (บาท)'}
                 </label>
                 <input
                   type="number"
@@ -877,19 +901,21 @@ export default function EntryTab({ entries, fuelSettings, onSuccess }: EntryTabP
         )}
 
         {/* LINE Notification Toggle */}
-        <div className="mt-4 flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-          <label className="flex items-center gap-2.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={notifyLine}
-              onChange={(e) => setNotifyLine(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-            />
-            <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-              <span>💬 ส่งการ์ดสรุปเข้า LINE ทันทีเมื่อบันทึก</span>
-            </span>
-          </label>
-        </div>
+        {IS_LINE_ENABLED && (
+          <div className="mt-4 flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={notifyLine}
+                onChange={(e) => setNotifyLine(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                <span>💬 ส่งการ์ดสรุปเข้า LINE ทันทีเมื่อบันทึก</span>
+              </span>
+            </label>
+          </div>
+        )}
 
         {/* Submit Button */}
         <button

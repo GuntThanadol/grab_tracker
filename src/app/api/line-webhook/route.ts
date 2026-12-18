@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { SupabaseClient } from '@supabase/supabase-js';
+import { isLineFeatureEnabledServer } from '@/lib/appConfig';
 import {
   generateDeleteDoneFlex,
   generateEntryPreviewFlex,
@@ -120,10 +121,16 @@ async function handleUndoLast(
 }
 
 export async function GET() {
+  if (!isLineFeatureEnabledServer()) {
+    return NextResponse.json({ success: false, error: 'LINE feature is disabled' }, { status: 404 });
+  }
   return NextResponse.json({ ok: true, service: 'Grab Tracker LINE Webhook' });
 }
 
 export async function POST(req: NextRequest) {
+  if (!isLineFeatureEnabledServer()) {
+    return NextResponse.json({ success: false, error: 'LINE feature is disabled' }, { status: 404 });
+  }
   try {
     const rawBody = await req.text();
     const channelSecret = process.env.LINE_CHANNEL_SECRET?.trim();

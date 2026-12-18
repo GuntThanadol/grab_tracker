@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLineFeatureEnabledServer } from '@/lib/appConfig';
 import { pushLineMessages } from '@/lib/lineApi';
 import {
   buildMaintenanceMessage,
@@ -69,11 +70,18 @@ async function isAuthorizedCron(req: NextRequest): Promise<boolean> {
     return true;
   }
 
-  return !cronSecret;
+  return false;
 }
 
 export async function GET(req: NextRequest) {
   try {
+    if (!isLineFeatureEnabledServer()) {
+      return NextResponse.json(
+        { success: true, skipped: true, reason: 'LINE feature is disabled' },
+        { status: 200 }
+      );
+    }
+
     if (!(await isAuthorizedCron(req))) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }

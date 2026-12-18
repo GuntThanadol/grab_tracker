@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLineFeatureEnabledServer } from '@/lib/appConfig';
 import { generateGrabFlexMessage } from '@/lib/lineFlex';
 import { pushLineMessages } from '@/lib/lineApi';
 import {
@@ -12,6 +13,9 @@ import { getTodayThai } from '@/lib/utils';
 import { Entry } from '@/types';
 
 export async function GET(req: NextRequest) {
+  if (!isLineFeatureEnabledServer()) {
+    return NextResponse.json({ success: false, error: 'LINE feature is disabled' }, { status: 404 });
+  }
   const { isAdmin } = await verifyAdminBearer(req);
   if (!isAdmin) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -37,6 +41,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isLineFeatureEnabledServer()) {
+    return NextResponse.json({ success: false, error: 'LINE feature is disabled' }, { status: 404 });
+  }
   try {
     const { isAdmin, client } = await verifyAdminBearer(req);
     if (!isAdmin || !client) {

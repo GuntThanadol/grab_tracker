@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLineFeatureEnabledServer } from '@/lib/appConfig';
 import {
   fetchBotSettingsServer,
   getSupabaseAdmin,
@@ -7,6 +8,9 @@ import {
 } from '@/lib/supabaseAdmin';
 
 export async function GET(req: NextRequest) {
+  if (!isLineFeatureEnabledServer()) {
+    return NextResponse.json({ success: false, error: 'LINE feature is disabled' }, { status: 404 });
+  }
   const { isAdmin, client } = await verifyAdminBearer(req);
   if (!isAdmin || !client) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -23,6 +27,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  if (!isLineFeatureEnabledServer()) {
+    return NextResponse.json({ success: false, error: 'LINE feature is disabled' }, { status: 404 });
+  }
   const { isAdmin, client } = await verifyAdminBearer(req);
   if (!isAdmin || !client) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });

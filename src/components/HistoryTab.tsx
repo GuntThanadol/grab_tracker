@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Entry, FuelSettings, UserRole } from '@/types';
 import { supabase } from '@/lib/supabase';
 import { getAuthorizationHeaders } from '@/lib/auth';
+import { IS_PUBLIC_MULTI_USER, IS_LINE_ENABLED } from '@/lib/appConfig';
 import { fmt, fmtInt, fmtDateSlash, fmtDateTh, getNowThaiIso, isWorkDay, income, profit, tripsCount, tipSystemValue, totalTipValue, setLocalCustomTrip, odometerValue, setLocalCustomOdometer, TH_MONTHS, formatDuration, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
 import { exportEntriesToExcel, parseExcelBuffer } from '@/lib/excel';
 import { Search, Edit2, Trash2, Loader2, Send, Calendar, Gift, RotateCcw, Lock } from 'lucide-react';
@@ -15,6 +16,7 @@ interface HistoryTabProps {
   fuelSettings: FuelSettings;
   onRefresh: () => void;
   userRole?: UserRole | null;
+  userId?: string | null;
 }
 
 type TypeFilter = 'all' | 'work' | 'rest';
@@ -57,7 +59,7 @@ function LockedCell({ align = 'right' }: { align?: 'left' | 'right' }) {
   );
 }
 
-export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole }: HistoryTabProps) {
+export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole, userId }: HistoryTabProps) {
   const isGuest = userRole === 'guest';
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
@@ -310,8 +312,13 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
   // Delete Action
   const handleDelete = async (id: string) => {
     if (isGuest) return;
+    if (IS_PUBLIC_MULTI_USER && !userId) return;
     try {
-      const { error } = await supabase.from('entries').delete().eq('id', id);
+      let query = supabase.from('entries').delete().eq('id', id);
+      if (IS_PUBLIC_MULTI_USER && userId) {
+        query = query.eq('user_id', userId);
+      }
+      const { error } = await query;
       if (error) throw error;
       setDeleteConfirmId(null);
       onRefresh();
@@ -376,7 +383,11 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
       await runWithOptionalColumnFallback(async (stripped) => {
         const payload = { ...fullUpdate };
         stripped.forEach((col) => delete payload[col]);
-        return supabase.from('entries').update(payload).eq('id', editingEntry.id);
+        let query = supabase.from('entries').update(payload).eq('id', editingEntry.id);
+        if (IS_PUBLIC_MULTI_USER && userId) {
+          query = query.eq('user_id', userId);
+        }
+        return query;
       });
       setEditingEntry(null);
       onRefresh();
@@ -390,7 +401,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
 
   // Send single entry report to LINE
   const handleSendLine = async (entry: Entry) => {
-    if (isGuest) return;
+    if (!IS_LINE_ENABLED || isGuest) return;
     setSendingLineId(entry.id);
     try {
       const authorizationHeaders = await getAuthorizationHeaders();
@@ -445,7 +456,12 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
     setImportStatusMsg(`กำลังนำเข้าข้อมูล ${pendingImport.length} วันลง Supabase...`);
 
     try {
+      if (IS_PUBLIC_MULTI_USER && !userId) {
+        alert('ไม่พบข้อมูลบัญชีผู้ใช้ กรุณาเข้าสู่ระบบใหม่');
+        return;
+      }
       const chunkSize = 50;
+      const conflictTarget = IS_PUBLIC_MULTI_USER ? 'user_id,date' : 'date';
       for (let i = 0; i < pendingImport.length; i += chunkSize) {
         const chunk = pendingImport.slice(i, i + chunkSize);
         chunk.forEach((row) => {
@@ -454,14 +470,16 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
           }
         });
         await runWithOptionalColumnFallback(async (stripped) => {
-          const rows = stripped.size === 0
-            ? chunk
-            : chunk.map((row) => {
-                const copy: Record<string, unknown> = { ...row };
-                stripped.forEach((col) => delete copy[col]);
-                return copy;
-              });
-          return supabase.from('entries').upsert(rows, { onConflict: 'date' });
+          const rows = chunk.map((row) => {
+            const copy: Record<string, unknown> = { ...row };
+            if (IS_PUBLIC_MULTI_USER && userId) {
+              copy.user_id = userId;
+              copy.id = `${userId.slice(0, 8)}_${row.id}`;
+            }
+            stripped.forEach((col) => delete copy[col]);
+            return copy;
+          });
+          return supabase.from('entries').upsert(rows, { onConflict: conflictTarget });
         });
       }
 
@@ -1207,18 +1225,20 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole 
                           } group-hover:bg-slate-50 dark:group-hover:bg-slate-800 whitespace-nowrap px-1.5 py-2 text-center border-l border-slate-100 dark:border-slate-800 shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.04)] dark:shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.3)]`}
                         >
                           <div className="flex items-center justify-center gap-0.5">
-                            <button
-                              onClick={() => handleSendLine(r)}
-                              disabled={sendingLineId === r.id}
-                              title="ส่งสรุปยอดวันนี้เข้า LINE"
-                              className="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-950/50 transition active:scale-95 disabled:opacity-50"
-                            >
-                              {sendingLineId === r.id ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
-                              ) : (
-                                <Send className="h-3.5 w-3.5" />
-                              )}
-                            </button>
+                            {IS_LINE_ENABLED && (
+                              <button
+                                onClick={() => handleSendLine(r)}
+                                disabled={sendingLineId === r.id}
+                                title="ส่งสรุปยอดวันนี้เข้า LINE"
+                                className="rounded-lg p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-950/50 transition active:scale-95 disabled:opacity-50"
+                              >
+                                {sendingLineId === r.id ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
+                                ) : (
+                                  <Send className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            )}
                             <button
                               onClick={() =>
                                 setEditingEntry({

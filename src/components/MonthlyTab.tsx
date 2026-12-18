@@ -2,6 +2,7 @@
 
 import React, { useMemo } from 'react';
 import { Entry, UserRole } from '@/types';
+import { IS_PUBLIC_MULTI_USER } from '@/lib/appConfig';
 import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, TH_MONTHS, workOil, workDistance, tipSystemValue } from '@/lib/utils';
 import { Calendar, Lock } from 'lucide-react';
 
@@ -164,7 +165,7 @@ export default function MonthlyTab({ entries, userRole }: MonthlyTabProps) {
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
                 <div className="text-[11px] font-medium text-slate-500">ค่าน้ำมันประมาณ</div>
                 <div className="mt-1 font-bold text-rose-600 dark:text-rose-400">{fmt(item.totalO)} ฿</div>
-                <div className="text-[10px] text-slate-400">Wave 125i</div>
+                <div className="text-[10px] text-slate-400">{IS_PUBLIC_MULTI_USER ? 'ประมาณการตามรถ' : 'Wave 125i'}</div>
               </div>
 
               <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">

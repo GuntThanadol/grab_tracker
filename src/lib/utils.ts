@@ -1,4 +1,5 @@
 ﻿import { Entry } from '@/types';
+import { IS_PUBLIC_MULTI_USER } from '@/lib/appConfig';
 
 /**
  * Historical daily completed trips extracted from official Grab Weekly Incentive PDFs
@@ -142,10 +143,37 @@ export const HISTORICAL_TRIPS_BY_DATE: Record<string, number> = {
 const CUSTOM_TRIPS_STORAGE_KEY = 'grab_custom_trips';
 const CUSTOM_ODO_STORAGE_KEY = 'grab_custom_odometer';
 
+let activeStorageUserId: string | null = null;
+
+export function setActiveStorageUserId(userId: string | null): void {
+  activeStorageUserId = userId;
+}
+
+export function getScopedStorageKey(baseKey: string, userId?: string | null): string | null {
+  if (!IS_PUBLIC_MULTI_USER) return baseKey;
+  const uid = userId ?? activeStorageUserId;
+  return uid ? `${baseKey}_${uid}` : null;
+}
+
+export function clearScopedUserStorage(userId?: string | null): void {
+  if (typeof window === 'undefined' || !IS_PUBLIC_MULTI_USER) return;
+  try {
+    const keys = ['grab_entry_form_draft', CUSTOM_TRIPS_STORAGE_KEY, CUSTOM_ODO_STORAGE_KEY];
+    for (const baseKey of keys) {
+      const scoped = getScopedStorageKey(baseKey, userId);
+      if (scoped) localStorage.removeItem(scoped);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function getLocalCustomOdometers(): Record<string, number> {
   if (typeof window === 'undefined') return {};
   try {
-    const raw = localStorage.getItem(CUSTOM_ODO_STORAGE_KEY);
+    const key = getScopedStorageKey(CUSTOM_ODO_STORAGE_KEY);
+    if (!key) return {};
+    const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
@@ -155,13 +183,15 @@ export function getLocalCustomOdometers(): Record<string, number> {
 export function setLocalCustomOdometer(date: string, odometer: number | null): void {
   if (typeof window === 'undefined' || !date) return;
   try {
+    const key = getScopedStorageKey(CUSTOM_ODO_STORAGE_KEY);
+    if (!key) return;
     const map = getLocalCustomOdometers();
     if (odometer === null || isNaN(Number(odometer)) || Number(odometer) <= 0) {
       delete map[date];
     } else {
       map[date] = parseFloat(Number(odometer).toFixed(1));
     }
-    localStorage.setItem(CUSTOM_ODO_STORAGE_KEY, JSON.stringify(map));
+    localStorage.setItem(key, JSON.stringify(map));
   } catch {
     // ignore storage errors
   }
@@ -210,7 +240,9 @@ export function getPreviousOdometerInfo(
 export function getLocalCustomTrips(): Record<string, number> {
   if (typeof window === 'undefined') return {};
   try {
-    const raw = localStorage.getItem(CUSTOM_TRIPS_STORAGE_KEY);
+    const key = getScopedStorageKey(CUSTOM_TRIPS_STORAGE_KEY);
+    if (!key) return {};
+    const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
@@ -220,13 +252,15 @@ export function getLocalCustomTrips(): Record<string, number> {
 export function setLocalCustomTrip(date: string, trips: number | null): void {
   if (typeof window === 'undefined' || !date) return;
   try {
+    const key = getScopedStorageKey(CUSTOM_TRIPS_STORAGE_KEY);
+    if (!key) return;
     const map = getLocalCustomTrips();
     if (trips === null || isNaN(Number(trips)) || Number(trips) <= 0) {
       delete map[date];
     } else {
       map[date] = Math.round(Number(trips));
     }
-    localStorage.setItem(CUSTOM_TRIPS_STORAGE_KEY, JSON.stringify(map));
+    localStorage.setItem(key, JSON.stringify(map));
   } catch {
     // ignore storage errors
   }
@@ -240,7 +274,7 @@ export function tripsCount(r: Entry): number {
   if (r.date && customMap[r.date] !== undefined) {
     return Number(customMap[r.date]) || 0;
   }
-  if (r.date && HISTORICAL_TRIPS_BY_DATE[r.date] !== undefined) {
+  if (!IS_PUBLIC_MULTI_USER && r.date && HISTORICAL_TRIPS_BY_DATE[r.date] !== undefined) {
     return HISTORICAL_TRIPS_BY_DATE[r.date];
   }
   if (r.note) {

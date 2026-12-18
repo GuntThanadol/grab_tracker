@@ -10,7 +10,9 @@ export async function GET(req: NextRequest) {
   const result = await getLiveFuelPrices(brand);
   if (result) {
     return NextResponse.json(result, {
-      headers: { 'Cache-Control': 'no-store, max-age=0' },
+      headers: {
+        'Cache-Control': 'public, s-maxage=900, stale-while-revalidate=1800',
+      },
     });
   }
 

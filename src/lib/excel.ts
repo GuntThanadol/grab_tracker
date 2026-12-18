@@ -1,5 +1,6 @@
 import * as XLSX from '@e965/xlsx';
 import { Entry, FuelSettings } from '@/types';
+import { IS_PUBLIC_MULTI_USER, DEFAULT_FUEL_RATE_KM_PER_L } from '@/lib/appConfig';
 import { income, profit, tripsCount, tipSystemValue, totalTipValue, odometerValue, parseDurationInput, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
 
 type CellValue = string | number | boolean | null | undefined;
@@ -19,7 +20,7 @@ export function buildEntriesWorkbook(entries: Entry[]): XLSX.WorkBook {
       'ค่าน้ำมัน (บาท)',
       'เติมน้ำมันจริง (บาท)',
       'เครดิต Grab (บาท)',
-      'ถอนเข้ากรุงศรี (บาท)',
+      IS_PUBLIC_MULTI_USER ? 'ถอนเข้าบัญชีธนาคาร (บาท)' : 'ถอนเข้ากรุงศรี (บาท)',
       'ชั่วโมงขับ',
       'กำไรสุทธิ (บาท)',
       'หมายเหตุ',
@@ -184,7 +185,7 @@ export function parseExcelBuffer(
     let dist = cDist >= 0 && row[cDist] != null ? toFloat(row[cDist]) || null : null;
     const oil = cOil >= 0 && row[cOil] != null ? toFloat(row[cOil]) : 0;
     if (!dist && oil > 0) {
-      const rate = fuelSettings.rate_km_per_l || 71.4;
+      const rate = fuelSettings.rate_km_per_l || DEFAULT_FUEL_RATE_KM_PER_L;
       const price = fuelSettings.manual_price || fuelSettings.last_fetched_price || 39.09;
       dist = parseFloat(((oil / price) * rate).toFixed(1));
     }

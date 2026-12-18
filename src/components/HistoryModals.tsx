@@ -3,6 +3,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Entry, FuelSettings } from '@/types';
+import { IS_PUBLIC_MULTI_USER } from '@/lib/appConfig';
 import { fmt, fmtDateSlash, fmtDateTh, tripsCount, tipSystemValue, getPreviousOdometerInfo } from '@/lib/utils';
 import { FileSpreadsheet, Loader2, Trash2, X } from 'lucide-react';
 import ThaiDatePicker from './ThaiDatePicker';
@@ -347,7 +348,9 @@ export function EditEntryModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">ถอนเข้ากรุงศรี (บาท)</label>
+              <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                {IS_PUBLIC_MULTI_USER ? 'ถอนเข้าบัญชีธนาคาร (บาท)' : 'ถอนเข้ากรุงศรี (บาท)'}
+              </label>
               <input
                 type="number"
                 inputMode="decimal"

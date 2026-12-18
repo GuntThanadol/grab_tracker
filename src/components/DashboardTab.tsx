@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Entry, UserRole } from '@/types';
+import { IS_PUBLIC_MULTI_USER } from '@/lib/appConfig';
 import { fmt, fmtInt, income, profit, isWorkDay, tripsCount, formatDuration, workOil, workDistance, workHours, tipSystemValue } from '@/lib/utils';
 import { TrendingUp, Fuel, Bike, Wallet, ArrowDownRight, Clock, Award, DollarSign, CalendarCheck, PackageCheck, Lock } from 'lucide-react';
 import AnalyticsCharts from './AnalyticsCharts';
@@ -263,7 +264,7 @@ export default function DashboardTab({ entries, userRole }: DashboardTabProps) {
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
             <span className="inline-flex items-center gap-1" title={isGuest ? 'เฉพาะผู้ดูแลระบบ (Admin)' : undefined}>
-              <span>ถอนเข้ากรุงศรี</span>
+              <span>{IS_PUBLIC_MULTI_USER ? 'ถอนเข้าบัญชี' : 'ถอนเข้ากรุงศรี'}</span>
               {isGuest && <Lock className="h-3.5 w-3.5 text-amber-500 dark:text-amber-400 shrink-0" />}
             </span>
             <ArrowDownRight className="h-4 w-4 text-sky-500" />
