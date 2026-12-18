@@ -6,6 +6,8 @@ import { IS_PUBLIC_MULTI_USER } from '@/lib/appConfig';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Eye,
   EyeOff,
@@ -70,6 +72,7 @@ function mapAuthErrorThai(message: string): string {
 }
 
 export default function LoginScreen({ onLogin }: LoginScreenProps) {
+  const [showEmailForm, setShowEmailForm] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -251,159 +254,178 @@ export default function LoginScreen({ onLogin }: LoginScreenProps) {
           type="button"
           disabled={isLoading}
           onClick={handleGoogleLogin}
-          className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 shadow-md transition hover:bg-slate-100 active:scale-[0.99] disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-sm font-bold text-slate-800 shadow-lg shadow-emerald-500/10 transition hover:bg-slate-100 active:scale-[0.99] disabled:opacity-50"
         >
           <GoogleIcon />
           <span>ดำเนินการต่อด้วย Google</span>
+          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+            ⚡ แนะนำ
+          </span>
         </button>
 
-        <div className="my-5 flex items-center gap-3">
-          <div className="h-px flex-1 bg-slate-800" />
-          <span className="text-[11px] font-semibold text-slate-400">หรือใช้อีเมลและรหัสผ่าน</span>
-          <div className="h-px flex-1 bg-slate-800" />
-        </div>
-
-        {/* Mode Tabs */}
-        <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/60 p-1">
-          <button
-            type="button"
-            onClick={() => switchMode('signin')}
-            className={`rounded-lg py-2 text-xs font-bold transition ${
-              authMode === 'signin'
-                ? 'bg-emerald-600 text-white shadow'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            เข้าสู่ระบบ
-          </button>
-          <button
-            type="button"
-            onClick={() => switchMode('signup')}
-            className={`rounded-lg py-2 text-xs font-bold transition ${
-              authMode === 'signup'
-                ? 'bg-emerald-600 text-white shadow'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            สมัครสมาชิกใหม่
-          </button>
-        </div>
-
-        {errorMsg && (
-          <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/15 px-3.5 py-3 text-xs font-semibold text-rose-300">
+        {!showEmailForm && errorMsg && (
+          <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/15 px-3.5 py-3 text-xs font-semibold text-rose-300">
             <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        {successMsg && (
-          <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3.5 py-3 text-xs font-semibold text-emerald-300">
-            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-            <span>{successMsg}</span>
-          </div>
-        )}
+        <div className="mt-5 text-center">
+          <button
+            type="button"
+            onClick={() => setShowEmailForm((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 transition hover:text-slate-200"
+          >
+            <span>หรือเข้าสู่ระบบ / สมัครด้วยอีเมล</span>
+            {showEmailForm ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </button>
+        </div>
 
-        <form onSubmit={handlePublicSubmit} className="space-y-3.5">
-          <label className="block text-xs font-bold text-slate-300">
-            <span className="mb-1.5 flex items-center gap-1.5">
-              <Mail className="h-3.5 w-3.5 text-emerald-400" /> อีเมล
-            </span>
-            <input
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="name@example.com"
-              className="w-full rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-3 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
-            />
-          </label>
+        {showEmailForm && (
+          <div className="mt-4 border-t border-slate-800 pt-4">
+            {/* Mode Tabs */}
+            <div className="mb-4 grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/60 p-1">
+              <button
+                type="button"
+                onClick={() => switchMode('signin')}
+                className={`rounded-lg py-2 text-xs font-bold transition ${
+                  authMode === 'signin'
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                เข้าสู่ระบบ
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('signup')}
+                className={`rounded-lg py-2 text-xs font-bold transition ${
+                  authMode === 'signup'
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                สมัครสมาชิกใหม่
+              </button>
+            </div>
 
-          {authMode !== 'forgot' && (
-            <label className="block text-xs font-bold text-slate-300">
-              <span className="mb-1.5 flex items-center gap-1.5">
-                <Lock className="h-3.5 w-3.5 text-emerald-400" /> รหัสผ่าน
-              </span>
-              <span className="relative block">
+            {errorMsg && (
+              <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/15 px-3.5 py-3 text-xs font-semibold text-rose-300">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            {successMsg && (
+              <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-3.5 py-3 text-xs font-semibold text-emerald-300">
+                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{successMsg}</span>
+              </div>
+            )}
+
+            <form onSubmit={handlePublicSubmit} className="space-y-3.5">
+              <label className="block text-xs font-bold text-slate-300">
+                <span className="mb-1.5 flex items-center gap-1.5">
+                  <Mail className="h-3.5 w-3.5 text-emerald-400" /> อีเมล
+                </span>
                 <input
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  placeholder={authMode === 'signup' ? 'อย่างน้อย 6 ตัวอักษร' : 'กรอกรหัสผ่าน'}
-                  className="w-full rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-3 pr-11 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="name@example.com"
+                  className="w-full rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-3 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
                 />
+              </label>
+
+              {authMode !== 'forgot' && (
+                <label className="block text-xs font-bold text-slate-300">
+                  <span className="mb-1.5 flex items-center gap-1.5">
+                    <Lock className="h-3.5 w-3.5 text-emerald-400" /> รหัสผ่าน
+                  </span>
+                  <span className="relative block">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      placeholder={authMode === 'signup' ? 'อย่างน้อย 6 ตัวอักษร' : 'กรอกรหัสผ่าน'}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-3 pr-11 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((value) => !value)}
+                      className="absolute right-3 top-3 text-slate-400 hover:text-slate-200"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </span>
+                </label>
+              )}
+
+              {authMode === 'signup' && (
+                <label className="block text-xs font-bold text-slate-300">
+                  <span className="mb-1.5 flex items-center gap-1.5">
+                    <Lock className="h-3.5 w-3.5 text-emerald-400" /> ยืนยันรหัสผ่านอีกครั้ง
+                  </span>
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    placeholder="กรอกรหัสผ่านซ้ำ"
+                    className="w-full rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-3 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
+                  />
+                </label>
+              )}
+
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-green-500 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-emerald-600/25 transition hover:from-emerald-500 hover:to-green-400 active:scale-[0.99] disabled:opacity-50"
+              >
+                {authMode === 'signin' && (
+                  <>
+                    <LogIn className="h-4 w-4" />
+                    {isLoading ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
+                  </>
+                )}
+                {authMode === 'signup' && (
+                  <>
+                    <UserPlus className="h-4 w-4" />
+                    {isLoading ? 'กำลังสมัครสมาชิก...' : 'สมัครสมาชิก'}
+                  </>
+                )}
+                {authMode === 'forgot' && (
+                  <>
+                    <KeyRound className="h-4 w-4" />
+                    {isLoading ? 'กำลังส่งลิงก์...' : 'ส่งลิงก์ตั้งรหัสผ่านใหม่'}
+                  </>
+                )}
+              </button>
+            </form>
+
+            <div className="mt-4 text-center">
+              {authMode === 'forgot' ? (
                 <button
                   type="button"
-                  onClick={() => setShowPassword((value) => !value)}
-                  className="absolute right-3 top-3 text-slate-400 hover:text-slate-200"
+                  onClick={() => switchMode('signin')}
+                  className="text-xs font-semibold text-emerald-400 hover:text-emerald-300"
                 >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  ← กลับไปหน้าเข้าสู่ระบบ
                 </button>
-              </span>
-            </label>
-          )}
-
-          {authMode === 'signup' && (
-            <label className="block text-xs font-bold text-slate-300">
-              <span className="mb-1.5 flex items-center gap-1.5">
-                <Lock className="h-3.5 w-3.5 text-emerald-400" /> ยืนยันรหัสผ่านอีกครั้ง
-              </span>
-              <input
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                placeholder="กรอกรหัสผ่านซ้ำ"
-                className="w-full rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-3 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
-              />
-            </label>
-          )}
-
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-green-500 px-4 py-3.5 text-sm font-bold text-white shadow-lg shadow-emerald-600/25 transition hover:from-emerald-500 hover:to-green-400 active:scale-[0.99] disabled:opacity-50"
-          >
-            {authMode === 'signin' && (
-              <>
-                <LogIn className="h-4 w-4" />
-                {isLoading ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
-              </>
-            )}
-            {authMode === 'signup' && (
-              <>
-                <UserPlus className="h-4 w-4" />
-                {isLoading ? 'กำลังสมัครสมาชิก...' : 'สมัครสมาชิก'}
-              </>
-            )}
-            {authMode === 'forgot' && (
-              <>
-                <KeyRound className="h-4 w-4" />
-                {isLoading ? 'กำลังส่งลิงก์...' : 'ส่งลิงก์ตั้งรหัสผ่านใหม่'}
-              </>
-            )}
-          </button>
-        </form>
-
-        <div className="mt-4 text-center">
-          {authMode === 'forgot' ? (
-            <button
-              type="button"
-              onClick={() => switchMode('signin')}
-              className="text-xs font-semibold text-emerald-400 hover:text-emerald-300"
-            >
-              ← กลับไปหน้าเข้าสู่ระบบ
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => switchMode('forgot')}
-              className="text-xs font-semibold text-slate-400 hover:text-emerald-400"
-            >
-              ลืมรหัสผ่าน?
-            </button>
-          )}
-        </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => switchMode('forgot')}
+                  className="text-xs font-semibold text-slate-400 hover:text-emerald-400"
+                >
+                  ลืมรหัสผ่าน?
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         <p className="mt-6 border-t border-slate-800 pt-4 text-center text-[11px] text-slate-500">
           ใช้งานฟรี • ข้อมูลแต่ละบัญชีแยกเก็บเป็นส่วนตัว
