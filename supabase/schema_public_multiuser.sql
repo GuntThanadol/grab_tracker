@@ -56,6 +56,10 @@ alter table public.fuel_settings enable row level security;
 revoke all on public.entries from anon;
 revoke all on public.fuel_settings from anon;
 
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.entries to authenticated;
+grant select, insert, update, delete on public.fuel_settings to authenticated;
+
 drop policy if exists "Users can view their own entries" on public.entries;
 drop policy if exists "Users can insert their own entries" on public.entries;
 drop policy if exists "Users can update their own entries" on public.entries;

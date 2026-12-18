@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { FuelSettings, UserRole } from '@/types';
 import { supabase } from '@/lib/supabase';
 import { IS_PUBLIC_MULTI_USER, DEFAULT_FUEL_RATE_KM_PER_L } from '@/lib/appConfig';
-import { getNowThaiIso } from '@/lib/utils';
+import { getNowThaiIso, getErrorMessage } from '@/lib/utils';
 import { X, RefreshCw, Fuel } from 'lucide-react';
 
 interface FuelSettingsModalProps {
@@ -108,7 +108,7 @@ export default function FuelSettingsModal({
         }
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'เกิดข้อผิดพลาด';
+      const message = getErrorMessage(err, 'เกิดข้อผิดพลาด');
       setStatusMsg(`⚠️ ไม่สามารถดึงราคาล่าสุดได้: ${message}`);
     } finally {
       setIsFetching(false);
@@ -159,7 +159,7 @@ export default function FuelSettingsModal({
       onUpdated(updated);
       onClose();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'เกิดข้อผิดพลาด';
+      const message = getErrorMessage(err, 'เกิดข้อผิดพลาด');
       alert(`บันทึกไม่สำเร็จ: ${message}`);
     }
   };

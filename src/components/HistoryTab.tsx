@@ -5,7 +5,7 @@ import { Entry, FuelSettings, UserRole } from '@/types';
 import { supabase } from '@/lib/supabase';
 import { getAuthorizationHeaders } from '@/lib/auth';
 import { IS_PUBLIC_MULTI_USER, IS_LINE_ENABLED } from '@/lib/appConfig';
-import { fmt, fmtInt, fmtDateSlash, fmtDateTh, getNowThaiIso, isWorkDay, income, profit, tripsCount, tipSystemValue, totalTipValue, setLocalCustomTrip, odometerValue, setLocalCustomOdometer, TH_MONTHS, formatDuration, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
+import { fmt, fmtInt, fmtDateSlash, fmtDateTh, getNowThaiIso, getErrorMessage, isWorkDay, income, profit, tripsCount, tipSystemValue, totalTipValue, setLocalCustomTrip, odometerValue, setLocalCustomOdometer, TH_MONTHS, formatDuration, isOdometerOnlyEntry, workOil, workDistance, workHours } from '@/lib/utils';
 import { exportEntriesToExcel, parseExcelBuffer } from '@/lib/excel';
 import { Search, Edit2, Trash2, Loader2, Send, Calendar, Gift, RotateCcw, Lock } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -323,7 +323,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole,
       setDeleteConfirmId(null);
       onRefresh();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'ไม่สามารถลบข้อมูลได้';
+      const message = getErrorMessage(err, 'ไม่สามารถลบข้อมูลได้');
       alert(`ลบไม่สำเร็จ: ${message}`);
     }
   };
@@ -392,7 +392,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole,
       setEditingEntry(null);
       onRefresh();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'ไม่สามารถแก้ไขข้อมูลได้';
+      const message = getErrorMessage(err, 'ไม่สามารถแก้ไขข้อมูลได้');
       alert(`แก้ไขไม่สำเร็จ: ${message}`);
     } finally {
       setEditLoading(false);
@@ -417,7 +417,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole,
         alert(`❌ ${data.error || 'ส่งไม่สำเร็จ กรุณาตรวจสอบการตั้งค่า LINE'}`);
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'เกิดข้อผิดพลาด';
+      const message = getErrorMessage(err, 'เกิดข้อผิดพลาด');
       alert(`❌ เกิดข้อผิดพลาด: ${message}`);
     } finally {
       setSendingLineId(null);
@@ -443,7 +443,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole,
         }
         setPendingImport(parsed);
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : 'ไม่สามารถอ่านไฟล์ได้';
+        const message = getErrorMessage(err, 'ไม่สามารถอ่านไฟล์ได้');
         alert(`เกิดข้อผิดพลาดในการอ่านไฟล์: ${message}`);
       }
     };
@@ -493,7 +493,7 @@ export default function HistoryTab({ entries, fuelSettings, onRefresh, userRole,
       alert(`✅ นำเข้าข้อมูลสำเร็จทั้งหมด ${count} รายการ!`);
       onRefresh();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'ไม่สามารถนำเข้าข้อมูลได้';
+      const message = getErrorMessage(err, 'ไม่สามารถนำเข้าข้อมูลได้');
       alert(`นำเข้าไม่สำเร็จ: ${message}`);
     } finally {
       setIsImporting(false);

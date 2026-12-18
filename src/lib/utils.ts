@@ -527,3 +527,12 @@ export function parseDurationInput(val: unknown): number | null {
   }
   return null;
 }
+
+export function getErrorMessage(err: unknown, fallback = 'เกิดข้อผิดพลาด'): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === 'object' && err !== null && 'message' in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.trim()) return msg;
+  }
+  return fallback;
+}

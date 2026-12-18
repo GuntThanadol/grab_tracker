@@ -17,6 +17,7 @@ import {
   setLocalCustomOdometer,
   getPreviousOdometerInfo,
   odometerValue,
+  getErrorMessage,
 } from '@/lib/utils';
 import { Entry, FuelSettings } from '@/types';
 import confetti from 'canvas-confetti';
@@ -418,7 +419,7 @@ export default function EntryTab({ entries, fuelSettings, userId, onSuccess }: E
 
       onSuccess();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'ไม่สามารถบันทึกข้อมูลได้';
+      const message = getErrorMessage(err, 'ไม่สามารถบันทึกข้อมูลได้');
       setToast({ msg: `❌ เกิดข้อผิดพลาด: ${message}`, type: 'error' });
     } finally {
       setLoading(false);
